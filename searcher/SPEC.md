@@ -124,12 +124,12 @@ files only.
   row-major. A card content width of 500 px uses a 34/66 preview/metadata split;
   narrower cards stack those sections. All controls and source framing remain
   available (RiceSuite #21, [feature reference](../docs/design/issue-21/progress-reference.html)).
-  - **FR-8a — Media management.** The UI includes a media-management page listing
-    every stored source (url, cached media, size, slice count) with a per-source
-    **delete** and a whole-cache **clear**. These are **full-purge** (maintainer-
-    ratified 2026-09-10): deleting a source cascades to its transcript and *all*
-    its candidate slices — including `selected` and `handed_off` rows — and
-    unlinks the on-disk media once no other source references it. The
+  - **FR-8a — Media management.** The Sources page lists every stored source
+    (URL or path, cached media, size, segment count). It offers individual
+    deletion, **Delete selected**, and **Delete all**. The full-purge behavior
+    ratified on 2026-09-10 deletes the source, its transcript, and all its
+    segments, including manual, `selected`, and `handed_off` rows. It unlinks
+    the on-disk media once no other source references it. The
     reference check and the unlink run under the cache's custody lock, which a
     pull also holds when it commits its row (and a failed pull holds for its
     cleanup), so a concurrent same-content pull never leaves a row whose media

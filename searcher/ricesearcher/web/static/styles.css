@@ -244,6 +244,7 @@ a { color: var(--rice); }
 .source-library-footer { font-size: 13px; color: var(--rice); border-top: 1px solid var(--hairline); }
 .source-library-actions { display: flex; flex-wrap: wrap; gap: var(--searcher-space); }
 .source-library-footer button { padding-inline: var(--searcher-space); }
+#sourceCleanupStatus { flex-basis: 100%; margin: 0; }
 .media-list { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--control-line) transparent; }
 .media-row { display: flex; align-items: center; gap: calc(var(--searcher-space) / 2); min-height: 56px; padding: calc(var(--searcher-space) / 2) var(--searcher-space); background: var(--interior); border-top: 1px solid var(--hairline); }
 .media-row:has([aria-current]) { box-shadow: inset 2px 0 var(--rice); background: var(--midground); }

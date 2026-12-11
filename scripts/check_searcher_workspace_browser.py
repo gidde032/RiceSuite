@@ -1378,7 +1378,10 @@ def check_source_cleanup_and_scroll(browser, result, output):
     assert page.get_by_role("button", name="Delete source…").is_visible()
     pane.focus()
     pane.press("End")
-    page.wait_for_function("document.getElementById('sourceInspector').scrollTop > 200")
+    page.wait_for_function("""() => {
+      const pane = document.getElementById('sourceInspector');
+      return pane.scrollTop > 200 && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 2;
+    }""")
     assert page.evaluate("window.scrollY") == 0
     assert listing.evaluate("e => e.scrollTop") == initial_scroll
     page.screenshot(path=str(output / "sources-details-scroll.png"))
@@ -1419,14 +1422,42 @@ def check_source_cleanup_and_scroll(browser, result, output):
     page.close()
 
     page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
-    errors, _ = attach(page, source_rows=sources)
+    errors, mobile_mutations = attach(page, source_rows=sources)
     page.goto("http://127.0.0.1:8966/sources")
     page.get_by_role("button", name="Open source: Source 2", exact=True).click()
     page.get_by_role("heading", name="Source details").scroll_into_view_if_needed()
     assert page.evaluate("window.scrollY") > 0
     assert page.locator("#sourceInspector details").count() == 0
     assert_no_overflow(page)
+    page.get_by_role("button", name="Back to sources").click()
+    page.get_by_role("checkbox", name="Select source: Source 3", exact=True).check()
+    footer_button = page.get_by_role("button", name="Delete selected", exact=True)
+    footer_button.scroll_into_view_if_needed()
+    page.once("dialog", lambda dialog: dialog.accept())
+    footer_button.press("Enter")
+    feedback = page.get_by_text("Deleted 1 of 1 selected source.", exact=True)
+    feedback.wait_for()
+    assert feedback.evaluate("e => document.activeElement === e")
+    feedback_box = feedback.bounding_box()
+    assert 0 <= feedback_box["y"] and feedback_box["y"] + feedback_box["height"] <= 844
+    assert [path for path, _ in mobile_mutations] == ["/api/sources/source-3/delete"]
     assert not errors, errors
+
+    page.set_viewport_size({"width": 320, "height": 800})
+    page.get_by_role("checkbox", name="Select source: Source 4", exact=True).check()
+    page.route(
+        "**/api/sources/source-4/delete", lambda route: route.fulfill(status=409)
+    )
+    page.route("**/api/sources", lambda route: route.fulfill(status=503))
+    footer_button.scroll_into_view_if_needed()
+    page.once("dialog", lambda dialog: dialog.accept())
+    footer_button.press("Enter")
+    feedback = page.get_by_text("Failed to refresh sources: HTTP 503", exact=False)
+    feedback.wait_for()
+    assert feedback.evaluate("e => document.activeElement === e")
+    feedback_box = feedback.bounding_box()
+    assert 0 <= feedback_box["y"] and feedback_box["y"] + feedback_box["height"] <= 800
+    assert page.locator("#sourceSelection").inner_text() == "1 selected"
     page.close()
     result["scenarios"].extend(
         (

@@ -216,7 +216,7 @@ function takeRequest(harness, expectedUrl) {
 
 async function boot(initialSources = [], initialResult = "success") {
   const nodes = Object.fromEntries(
-    ["list", "count", "status", "clearAllBtn", "deleteSelectedBtn", "sourceFilter"].map((id) => [id, new FakeNode("div", id)]),
+    ["list", "count", "status", "clearAllBtn", "deleteSelectedBtn", "sourceCleanupStatus", "sourceFilter"].map((id) => [id, new FakeNode("div", id)]),
   );
   nodes.clearAllBtn.tag = "button";
   nodes.clearAllBtn.textContent = "Delete all";
@@ -373,7 +373,7 @@ test("clear-all confirmation posts once, ignores repeated clicks while pending, 
 
   assert.equal(btn.disabled, false);
   assert.equal(harness.nodes.count.textContent, "0 sources");
-  assert.equal(harness.nodes.status.textContent, "purged 2 source(s), removed 2 file(s)");
+  assert.equal(harness.nodes.sourceCleanupStatus.textContent, "purged 2 source(s), removed 2 file(s)");
   assert.equal(
     harness.allRequests.filter((item) => item.url === "api/cache/clear").length,
     1,
@@ -436,7 +436,7 @@ test("clear-all HTTP and network failures always re-enable the control", async (
     assert.equal(btn.disabled, false);
     assert.equal(btn.dataset.armed, "");
     assert.match(
-      harness.nodes.status.textContent,
+      harness.nodes.sourceCleanupStatus.textContent,
       failure === "http" ? /clear failed: cache busy/ : /clear failed: connection lost/,
     );
   }
@@ -503,11 +503,57 @@ test("selected deletion snapshots IDs, keeps failures and new selections, and st
   takeRequest(harness, "api/sources").resolve(response(sources.slice(1)));
   await deleting;
   assert.equal(harness.nodes.clearAllBtn.disabled, false);
-  assert.match(harness.nodes.status.textContent, /Deleted 1 of 4 selected sources/);
-  assert.match(harness.nodes.status.textContent, /Could not confirm deletion for 1/);
-  assert.match(harness.nodes.status.textContent, /Deletion was blocked for 2/);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /Deleted 1 of 4 selected sources/);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /Could not confirm deletion for 1/);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /Deletion was blocked for 2/);
   assert.deepEqual([...harness.selected], ["b", "c", "d", "e"]);
   assert.deepEqual(harness.allRequests.slice(1).map((item) => item.url), [
     "api/sources/a/delete", "api/sources/b/delete", "api/sources/c/delete", "api/sources",
   ]);
+});
+
+test("selected deletion reconciles a lost response with an authoritative refresh", async () => {
+  const harness = await boot([source("a")]);
+  harness.selected.add("a");
+  const deleting = harness.nodes.deleteSelectedBtn.click();
+  takeRequest(harness, "api/sources/a/delete").reject(new Error("response lost"));
+  await flush();
+  takeRequest(harness, "api/sources").resolve(response([]));
+  await deleting;
+  assert.equal(harness.selected.size, 0);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /No longer in the library after refresh: 1/);
+  assert.doesNotMatch(harness.nodes.sourceCleanupStatus.textContent, /Could not confirm/);
+  assert.equal(harness.nodes.sourceCleanupStatus.classList.contains("error"), false);
+  assert.equal(harness.allRequests.filter((item) => item.options?.method === "POST").length, 1);
+});
+
+test("a newer processing refresh can reconcile a superseded selected-delete refresh", async () => {
+  const harness = await boot([source("a")]);
+  harness.selected.add("a");
+  const deleting = harness.nodes.deleteSelectedBtn.click();
+  takeRequest(harness, "api/sources/a/delete").reject(new Error("response lost"));
+  await flush();
+  const olderRefresh = takeRequest(harness, "api/sources");
+  const processingRefresh = vm.runInContext("load()", harness.context);
+  takeRequest(harness, "api/sources").resolve(response([]));
+  await processingRefresh;
+  olderRefresh.resolve(response([source("a")]));
+  await deleting;
+  assert.equal(harness.selected.size, 0);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /No longer in the library after refresh: 1/);
+  assert.doesNotMatch(harness.nodes.sourceCleanupStatus.textContent, /Could not confirm/);
+});
+
+test("individual deletion cancels the Delete all prompt alongside its timer", async () => {
+  const harness = await boot([source("a")]);
+  await harness.nodes.clearAllBtn.click();
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /Click again to confirm/);
+  const { row } = await armDelete(harness);
+  const deleting = findButton(row, "Confirm delete").click();
+  takeRequest(harness, "api/sources/a/delete").resolve(response({deleted: true}));
+  await flush();
+  takeRequest(harness, "api/sources").resolve(response([]));
+  await deleting;
+  assert.equal(harness.nodes.clearAllBtn.textContent, "Delete all");
+  assert.equal(harness.nodes.sourceCleanupStatus.textContent, "");
 });

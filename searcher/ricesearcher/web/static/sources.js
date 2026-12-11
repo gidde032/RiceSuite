@@ -269,7 +269,8 @@ async function wsBatchFinished() {
 wsProfile.addEventListener("change", () => { localStorage.setItem("ricesearcher.profile", wsProfile.value); if (wsOpened) wsOpen(wsOpened); });
 wsBackButton.addEventListener("click", () => wsRestoreLibrary(wsResetInspector(true)));
 wsNarrow.addEventListener("change", (event) => {
-  if (!wsOpened || document.activeElement !== document.body) return;
+  const active = document.activeElement;
+  if (!wsOpened || (active !== document.body && active?.getClientRects().length)) return;
   const next = event.matches ? wsBackButton : sourceLibraryButton(wsOpened.id) || document.getElementById("sourceFilter");
   next.focus();
 });
