@@ -863,7 +863,9 @@ def check_primary_actions(browser, result):
         elif mode == "score-sources":
             page.locator("#sourceLibrary input[type=checkbox]").first.check()
             page.locator("#intakeToggle").click()
+            assert page.locator("#offlineScoreMode").is_visible()
             page.locator("#scoreSources").click()
+            assert "Offline scoring" in page.locator(".source-run-summary").inner_text()
         else:
             page.locator("#scoringModel").fill("irrelevant-for-duplicates")
             page.locator("#intakeToggle").click()
@@ -1205,18 +1207,30 @@ def check_sources_layout_refresh(browser, result, output):
     button.focus()
     row_offset = row.bounding_box()["y"] - library.bounding_box()["y"]
     sources.insert(0, {**sources[0], "id": "inserted", "title": "New session"})
-    state["run"].update(status="complete", stage="complete")
+    state["run"].update(status="complete", stage="complete", stop_requested=True)
     state["run"]["items"][0].update(state="complete", stage="complete")
+    next(source for source in sources if source["id"] == "source-42")["slice_count"] = 8
     page.locator('[data-id="inserted"]').wait_for(state="attached")
     refreshed_offset = row.bounding_box()["y"] - library.bounding_box()["y"]
     assert abs(refreshed_offset - row_offset) < 1, (row_offset, refreshed_offset)
     assert button.evaluate("e => document.activeElement === e")
+    assert page.locator(".source-run-summary strong").inner_text() == "Complete"
+    page.locator(".source-heading .media-facts").get_by_text(
+        "8 segments", exact=False
+    ).wait_for()
     assert page.locator("#manualStart").input_value() == "2"
     assert page.evaluate("window.scrollY") == 0
     assert not errors, errors
     page.screenshot(path=str(output / "sources-long-library.png"))
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_function("document.activeElement.id === 'sourceBack'")
+    page.locator("#sourceBack").click()
+    assert button.evaluate("e => document.activeElement === e")
+    assert 0 <= button.bounding_box()["y"] < 844
     page.close()
 
+    state["run"].update(status="active", stage="scoring", stop_requested=False)
+    state["run"]["items"][0].update(state="active", stage="scoring")
     page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
     page.set_default_timeout(5000)
     errors, mutations = attach(page, run_state=state, source_rows=sources)
@@ -1224,16 +1238,26 @@ def check_sources_layout_refresh(browser, result, output):
     page.locator(".source-run-summary").wait_for()
     button = page.get_by_role("button", name="Open source: Session recording 42")
     button.scroll_into_view_if_needed()
-    previous_scroll = page.evaluate("window.scrollY")
-    assert previous_scroll > 1000
+    previous_offset = button.bounding_box()["y"]
+    assert page.evaluate("window.scrollY") > 1000
     button.click()
     page.locator("#fullSourceVideo").wait_for()
     assert page.locator("#batchStrip").is_visible()
     assert page.locator("#sourceBack").evaluate("e => document.activeElement === e")
     page.screenshot(path=str(output / "sources-narrow-progress.png"))
+    page.locator("#batchStrip summary").click()
+    assert (
+        page.locator(".source-run-items").bounding_box()["width"]
+        >= page.locator("#batchStrip").bounding_box()["width"] - 1
+    )
+    page.locator("#batchStrip summary").click()
+    sources[:0] = [{**sources[0], "id": f"mobile-insert-{i}"} for i in range(20)]
+    state["run"].update(status="complete", stage="complete")
+    state["run"]["items"][0].update(state="complete", stage="complete")
+    page.locator('[data-id="mobile-insert-19"]').wait_for(state="attached")
     page.get_by_role("button", name="Back to sources").click()
     assert button.evaluate("e => document.activeElement === e")
-    assert abs(page.evaluate("window.scrollY") - previous_scroll) <= 1
+    assert abs(button.bounding_box()["y"] - previous_offset) <= 1
 
     button.click()
     page.get_by_text("Source details", exact=True).click()
@@ -1246,6 +1270,41 @@ def check_sources_layout_refresh(browser, result, output):
     assert not button.count()
     assert [path for path, _ in mutations] == ["/api/sources/source-42/delete"]
     assert not errors, errors
+    page.close()
+
+    page = browser.new_page(viewport={"width": 1024, "height": 768})
+    page.set_default_timeout(5000)
+    deleted = False
+    rows = [*SOURCES]
+    _, mutations = attach(page, "source-error", source_rows=rows)
+
+    def fail_delete_refresh(route):
+        nonlocal deleted
+        if route.request.url.endswith("/source/delete"):
+            deleted = True
+            route.fallback()
+        elif deleted:
+            route.fulfill(
+                status=503, json={"detail": "Synthetic library refresh failure"}
+            )
+        else:
+            route.fallback()
+
+    page.route("**/api/sources", fail_delete_refresh)
+    page.route("**/api/sources/source/delete", fail_delete_refresh)
+    page.goto("http://127.0.0.1:8966/sources")
+    row = page.locator('[data-id="source"]')
+    row.get_by_role("checkbox").check()
+    row.get_by_role("button").click()
+    page.get_by_text("Synthetic source read failure", exact=True).wait_for()
+    page.get_by_text("Source details", exact=True).click()
+    page.get_by_role("button", name="Delete source…").click()
+    page.get_by_role("button", name="Confirm delete").click()
+    page.get_by_text("Failed to refresh sources: HTTP 503").wait_for()
+    assert not row.count()
+    assert page.locator("#sourceSelection").inner_text() == "0 selected for scoring"
+    assert page.locator("#sourceFilter").evaluate("e => document.activeElement === e")
+    assert [path for path, _ in mutations] == ["/api/sources/source/delete"]
     page.close()
 
     result["screenshots"].extend(
@@ -1472,11 +1531,16 @@ def check(output: Path, channel: str | None = None):
                 page.locator("#batchStrip strong").wait_for()
                 assert len([m for m in mutations if m[0] == "/api/runs"]) == 1
                 page.locator("#batchStrip summary").click()
-                page.get_by_role("button", name="Stop after current source").click()
+                page.get_by_role("button", name="Stop after current source").press(
+                    "Enter"
+                )
                 page.get_by_role(
                     "button", name="Stopping after current source"
                 ).wait_for()
                 assert len([m for m in mutations if m[0].endswith("/stop")]) == 1
+                assert page.locator("#batchStrip summary").evaluate(
+                    "e => document.activeElement === e"
+                )
                 # Render a source-specific failure snapshot through the same production renderer.
                 page.evaluate(
                     "workspaceRun = {...workspaceRun, status:'complete', stage:'complete', duplicate_error:'Synthetic duplicate failure', items:[{request:'Long source '.repeat(80),state:'failed',stage:'scoring',error:'Synthetic score failure'}]}; wsRenderRun()"

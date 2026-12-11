@@ -9,7 +9,7 @@ const listEl = document.getElementById("list");
 const countEl = document.getElementById("count");
 const statusEl = document.getElementById("status");
 const sourceFilter = document.getElementById("sourceFilter");
-let mediaSources = [];
+let mediaSources = null;
 let mediaRows = new Map();
 let mediaLoadGeneration = 0;
 
@@ -38,7 +38,7 @@ async function load() {
     sources = await res.json();
   } catch (err) {
     if (generation !== mediaLoadGeneration) return;
-    if (mediaSources.length) setStatusMsg("Failed to refresh sources: " + err.message, true);
+    if (mediaSources) setStatusMsg("Failed to refresh sources: " + err.message, true);
     else {
       listEl.replaceChildren(el("div", {class: "empty"}, "Failed to load media: " + err.message));
       countEl.textContent = "";
@@ -46,6 +46,10 @@ async function load() {
     return;
   }
   if (generation !== mediaLoadGeneration) return;
+  applySources(sources);
+}
+
+function applySources(sources) {
   mediaSources = sources;
   const restore = wsSourcesLoaded(sources);
   renderSources(true);
@@ -53,6 +57,7 @@ async function load() {
 }
 
 function renderSources(preservePosition = false) {
+  if (!mediaSources) return;
   const query = sourceFilter.value.trim().toLowerCase();
   const visibleSources = query
     ? mediaSources.filter(({title, ref}) => [title, ref].some((value) => value?.toLowerCase().includes(query)))
@@ -106,7 +111,7 @@ function sourceFacts(source, compact = false) {
 }
 
 function sourceDetails(source) {
-  const section = el("details", {}, el("summary", {}, "Source details"));
+  const section = el("details", {class: "source-details"}, el("summary", {}, "Source details"));
   const ref = el("p", {class: "media-ref"}, source.ref); // text, never a link
   const facts = el("p", {class: "media-facts"}, sourceFacts(source));
   const msg = el("p", {class: "card-msg", role: "status"});
@@ -130,6 +135,8 @@ function armDelete(actions, delBtn, s, msg) {
 }
 
 async function doDelete(s, msg, confirmBtn, cancelBtn) {
+  const summary = document.activeElement === confirmBtn ? confirmBtn.closest("details")?.querySelector("summary") : null;
+  summary?.focus({preventScroll: true});
   confirmBtn.disabled = true;
   cancelBtn.disabled = true;
   cardMsg(msg, "deleting…", false);
@@ -139,14 +146,17 @@ async function doDelete(s, msg, confirmBtn, cancelBtn) {
       confirmBtn.disabled = false;
       cancelBtn.disabled = false;
       cardMsg(msg, "delete failed (" + res.status + ")", true);
+      if (summary && document.activeElement === summary) confirmBtn.focus();
       return;
     }
-    await load();  // refresh the count and any shared-media state
+    applySources(mediaSources.filter((source) => source.id !== s.id));
     setStatusMsg("deleted " + (s.title || s.id.slice(0, 8)), false);
+    await load();  // refresh shared-media state after removing the confirmed source
   } catch (err) {
     confirmBtn.disabled = false;
     cancelBtn.disabled = false;
     cardMsg(msg, "delete failed: " + err.message, true);
+    if (summary && document.activeElement === summary) confirmBtn.focus();
   }
 }
 
@@ -184,6 +194,7 @@ async function clearAll() {
     const res = await fetch("api/cache/clear", { method: "POST" });
     const d = await res.json();
     if (!res.ok) { setStatusMsg("clear failed: " + (d.detail || res.status), true); return; }
+    applySources([]);
     setStatusMsg("purged " + d.sources_deleted + " source(s), removed " + d.files_removed + " file(s)", false);
     await load();
   } catch (err) {

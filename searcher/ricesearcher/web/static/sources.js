@@ -6,6 +6,7 @@ const wsDetail = document.getElementById("sourceDetail");
 const wsBackButton = document.getElementById("sourceBack");
 const wsNarrow = matchMedia("(max-width: 899px)");
 const wsScoreButton = document.getElementById("scoreSources");
+const wsOfflineScore = document.getElementById("offlineScore");
 const wsIntakeToggle = document.getElementById("intakeToggle");
 const wsRequests = document.getElementById("sourceRequests");
 const wsFileInput = document.getElementById("sourceFiles");
@@ -56,7 +57,7 @@ function wsSourceControls(source) {
 
 function wsSettings(score = false, duplicates = false) {
   return {profile: wsProfile.value, score, duplicates_only: duplicates,
-    offline: document.getElementById("offlineScore").checked,
+    offline: wsOfflineScore.checked,
     model: document.getElementById("scoringModel").value.trim() || null,
     transcription_model: document.getElementById("transcriptionModel").value,
     threshold: Number(document.getElementById("duplicateThreshold").value)};
@@ -97,8 +98,9 @@ async function wsImport(score) {
   await wsSubmit(files ? "api/runs/files" : "api/runs", files ? wsSettings(score) : {...wsSettings(score), requests}, files, accepted);
 }
 
-function wsResetInspector() {
-  const restore = wsReturnToLibrary || (wsInspector.contains(document.activeElement) ? {id: wsOpened?.id} : null);
+function wsResetInspector(restoreFocus = false) {
+  const focus = restoreFocus || wsInspector.contains(document.activeElement);
+  const restore = wsReturnToLibrary || (focus ? {id: wsOpened?.id} : null);
   sourceLibraryButton(wsOpened?.id)?.removeAttribute("aria-current");
   wsOpened = null;
   ++wsDetailGeneration;
@@ -111,18 +113,34 @@ function wsResetInspector() {
 function wsRestoreLibrary(restore) {
   if (!restore) return;
   const button = sourceLibraryButton(restore.id);
-  if (button && wsNarrow.matches && restore.top != null) {
+  if (button && wsNarrow.matches && restore.offset != null) {
+    window.scrollBy(0, button.getBoundingClientRect().top - restore.offset);
     button.focus({preventScroll: true});
-    window.scrollTo(0, restore.top);
   } else {
     (button || document.getElementById("sourceFilter")).focus();
+  }
+}
+
+function wsSetPlayerSource(video, error, source) {
+  const url = source.size_bytes != null ? source.media_url : null;
+  if (url && video.getAttribute("src") !== url) {
+    error.textContent = "";
+    video.src = url;
+  } else if (!url) {
+    if (video.hasAttribute("src")) {
+      video.removeAttribute("src");
+      video.load();
+    }
+    error.textContent = "Cached media is missing. Add the original source again to restore playback.";
   }
 }
 
 async function wsOpen(source, button = null) {
   const generation = ++wsDetailGeneration;
   const profile = wsProfile.value;
-  if (button && wsNarrow.matches) wsReturnToLibrary = {id: source.id, top: window.scrollY};
+  if (button) {
+    wsReturnToLibrary = wsNarrow.matches ? {id: source.id, offset: button.getBoundingClientRect().top} : null;
+  }
   sourceLibraryButton(wsOpened?.id)?.removeAttribute("aria-current");
   wsOpened = source;
   sourceLibraryButton(source.id)?.setAttribute("aria-current", "true");
@@ -144,10 +162,9 @@ async function wsOpen(source, button = null) {
     const heading = wsNode("div", null, {class: "source-heading"});
     heading.append(title, wsNode("p", sourceFacts(source, true), {class: "media-facts"}));
     const video = wsNode("video", null, {id: "fullSourceVideo", controls: "", preload: "metadata", playsinline: ""});
-    const error = wsNode("p", "", {class: "operational error", role: "status"});
-    if (source.media_url && source.size_bytes != null) video.src = source.media_url;
-    else error.textContent = "Cached media is missing. Add the original source again to restore playback.";
+    const error = wsNode("p", "", {class: "operational error source-playback-error", role: "status"});
     video.addEventListener("error", () => { error.textContent = "This source cannot play in this browser. Check the cached file or import a browser-compatible encoding; automatic conversion is unavailable."; });
+    wsSetPlayerSource(video, error, source);
     const player = wsNode("div", null, {class: "source-player"}); player.append(video);
     const form = wsNode("div", null, {class: "segment-form"});
     const start = wsNode("input", null, {id: "manualStart", type: "number", min: "0", step: "any", value: "0", "aria-label": "Manual start seconds"});
@@ -200,7 +217,9 @@ async function wsOpen(source, button = null) {
     wsDetail.replaceChildren(primary, supplement);
   } catch (err) {
     if (generation === wsDetailGeneration) {
-      wsDetail.replaceChildren(wsNode("p", err.message, {class: "error", role: "status"}));
+      const fallback = wsNode("div", null, {class: "source-supplement"});
+      fallback.append(sourceDetails(source));
+      wsDetail.replaceChildren(wsNode("p", err.message, {class: "error", role: "status"}), fallback);
     }
   }
 }
@@ -222,6 +241,19 @@ async function wsBatchFinished() {
       wsRequest("api/slices?profile=" + encodeURIComponent(profile) + "&source=" + encodeURIComponent(id)),
     ]);
     if (generation !== wsDetailGeneration || profile !== wsProfile.value || wsOpened?.id !== id) return;
+    const video = wsInspector.querySelector("video");
+    if (video) wsSetPlayerSource(video, wsInspector.querySelector(".source-playback-error"), wsOpened);
+    const fullTitle = wsOpened.title || "Untitled source";
+    const title = wsInspector.querySelector(".source-heading .title");
+    if (title) { title.textContent = fullTitle; title.title = fullTitle; }
+    const facts = wsInspector.querySelector(".source-heading .media-facts");
+    if (facts) facts.textContent = sourceFacts(wsOpened, true);
+    const metadata = wsInspector.querySelector(".source-details");
+    if (metadata) {
+      metadata.querySelector(".title").textContent = fullTitle;
+      metadata.querySelector(".media-ref").textContent = wsOpened.ref;
+      metadata.querySelector(".media-facts").textContent = sourceFacts(wsOpened);
+    }
     const transcript = wsInspector.querySelector(".source-transcript");
     if (transcript) transcript.textContent = detail.transcript || "No transcript text. Manual segments are still available.";
     const heading = document.getElementById("sourceTranscriptHeading");
@@ -230,7 +262,13 @@ async function wsBatchFinished() {
   } catch (err) { wsRenderRun("Source results could not refresh: " + err.message); }
 }
 wsProfile.addEventListener("change", () => { localStorage.setItem("ricesearcher.profile", wsProfile.value); if (wsOpened) wsOpen(wsOpened); });
-wsBackButton.addEventListener("click", () => wsRestoreLibrary(wsResetInspector()));
+wsBackButton.addEventListener("click", () => wsRestoreLibrary(wsResetInspector(true)));
+wsNarrow.addEventListener("change", (event) => {
+  if (event.matches && wsOpened && document.activeElement === document.body) wsBackButton.focus();
+});
+wsOfflineScore.addEventListener("change", () => {
+  document.getElementById("offlineScoreMode").hidden = !wsOfflineScore.checked;
+});
 wsIntakeToggle.addEventListener("click", () => wsSetIntake(wsIntakeToggle.getAttribute("aria-expanded") === "false"));
 document.getElementById("addOnly").addEventListener("click", () => wsImport(false));
 document.getElementById("addScore").addEventListener("click", () => wsImport(true));

@@ -30,7 +30,7 @@ Frozen comparison SHA-256:
   Sources page, or 1024 px preview-only width cap into production.
 - Review remains the landing page and initially shows Candidates, with kind All.
 - At 900 px and above, the library and inspector share the available width,
-  with 16 px insets and gap. The library is `clamp(240px, 23vw, 320px)` wide
+  with 16 px horizontal insets and gap. The library is `clamp(240px, 23vw, 320px)` wide
   and scrolls independently of the inspector. Opening a row leaves the
   library in place. A title and path filter preserves the batch selection, and
   the footer reports its count even when some rows are filtered out. Opening a
@@ -41,8 +41,10 @@ Frozen comparison SHA-256:
   8 px `--searcher-space` unit.
 - The inline intake groups local file selection and drop with the URL/path
   field. Progress sits beside the active action group on wide screens, including
-  Add only and Add & score when intake is expanded. Batch details expose stop
-  and retry. On narrow screens the actions and progress can stack.
+  Add only and Add & score when intake is expanded. The active offline setting
+  is visible beside the scoring action, and the batch reports its own mode.
+  Batch details expose stop and retry. On narrow screens the actions and progress
+  can stack.
 - Source video uses native controls and `object-fit: contain`. On desktop the
   player uses the available inspector height with room reserved for timestamp
   controls. The inspector can scroll for short windows, expanded intake, and
