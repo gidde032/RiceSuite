@@ -422,6 +422,8 @@ contract, not a claim that these capabilities are implemented.
 - Searcher's navigation is **Sources / Review / Profiles**, inside the existing
   suite Search tab. Sources replaces Media and retains its source-deletion and
   whole-cache controls with their existing confirmations and custody guarantees.
+  The library selection also supports batch deletion after confirmation.
+  The confirmed set includes any selected sources hidden by the library filter.
 - **Review remains the landing page** (Q10B). Preserve its existing default
   candidate-status filter; the new segment-kind filter defaults to All.
 - Sources supports batches of supported source URLs, browser file-picker/drop

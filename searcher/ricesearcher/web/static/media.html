@@ -66,11 +66,14 @@
       </div>
       <div id="list" class="media-list"></div>
       <div class="source-library-footer">
-        <span id="sourceSelection" aria-live="polite">0 selected for scoring</span>
-        <button id="clearAllBtn" class="danger" type="button">Clear entire cache…</button>
+        <span id="sourceSelection" aria-live="polite">0 selected</span>
+        <div class="source-library-actions">
+          <button id="deleteSelectedBtn" class="danger" type="button" disabled>Delete selected</button>
+          <button id="clearAllBtn" class="danger" type="button">Delete all</button>
+        </div>
       </div>
     </section>
-    <section id="sourceInspector" class="source-inspector" aria-label="Source inspector">
+    <section id="sourceInspector" class="source-inspector" aria-label="Source inspector" tabindex="0">
       <button id="sourceBack" class="source-back" type="button">← Back to sources</button>
       <div id="sourceDetail"><p class="empty">Open a source to inspect its media and transcript.</p></div>
     </section>

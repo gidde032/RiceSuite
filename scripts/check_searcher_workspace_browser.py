@@ -41,6 +41,8 @@ REQUIRED_SCENARIOS = {
     "intake-progress-alignment-and-file-feedback",
     "narrow-back-restores-focus-and-scroll",
     "source-details-confirmed-delete",
+    "delete-selected-includes-filtered-rows",
+    "source-inspector-scrolls-through-visible-sections",
     "reload-observe-only",
     "frozen-run-profile",
     "active-run",
@@ -1035,7 +1037,6 @@ def _audit_intake_clears(browser):
 
 def _audit_segments_refresh(browser):
     page, errors, _ = _open_source(browser, 1024, 768)
-    page.get_by_text("Segments", exact=True).click()
     summary = page.locator(".source-segments")
     before = summary.inner_text().count("Manual / unscored")
     page.locator("#manualStart").fill("1")
@@ -1174,7 +1175,7 @@ def check_sources_layout_refresh(browser, result, output):
     filter_input.fill("archive-13")
     page.get_by_role("button", name="Open source: Session recording 13").wait_for()
     assert page.locator(".media-row").count() == 1
-    assert page.locator("#sourceSelection").inner_text() == "1 selected for scoring"
+    assert page.locator("#sourceSelection").inner_text() == "1 selected"
     assert page.get_by_role("heading", name="Session recording 42").is_visible()
     page.get_by_role("button", name="Score selected (1)").click()
     page.locator(".source-run-summary").get_by_text("Scoring", exact=True).wait_for()
@@ -1224,7 +1225,6 @@ def check_sources_layout_refresh(browser, result, output):
     page.screenshot(path=str(output / "sources-long-library.png"))
     page.locator("#scoreSources").click()
     page.locator(".source-run-summary").get_by_text("Scoring", exact=True).wait_for()
-    page.get_by_text("Segments", exact=True).click()
     review_link = page.get_by_role("link", name="Review this source")
     review_link.focus()
     next(source for source in sources if source["id"] == "source-42")["slice_count"] = 9
@@ -1279,7 +1279,7 @@ def check_sources_layout_refresh(browser, result, output):
     assert abs(button.bounding_box()["y"] - previous_offset) <= 1
 
     button.click()
-    page.get_by_text("Source details", exact=True).click()
+    page.get_by_role("heading", name="Source details", exact=True).wait_for()
     assert page.get_by_text("/synthetic/archive-42.mp4", exact=True).is_visible()
     page.get_by_role("button", name="Delete source…").click()
     assert not mutations
@@ -1316,12 +1316,12 @@ def check_sources_layout_refresh(browser, result, output):
     row.get_by_role("checkbox").check()
     row.get_by_role("button").click()
     page.get_by_text("Synthetic source read failure", exact=True).wait_for()
-    page.get_by_text("Source details", exact=True).click()
+    page.get_by_role("heading", name="Source details", exact=True).wait_for()
     page.get_by_role("button", name="Delete source…").click()
     page.get_by_role("button", name="Confirm delete").click()
     page.get_by_text("Failed to refresh sources: HTTP 503").wait_for()
     assert not row.count()
-    assert page.locator("#sourceSelection").inner_text() == "0 selected for scoring"
+    assert page.locator("#sourceSelection").inner_text() == "0 selected"
     assert page.locator("#sourceFilter").evaluate("e => document.activeElement === e")
     assert [path for path, _ in mutations] == ["/api/sources/source/delete"]
     page.close()
@@ -1343,6 +1343,98 @@ def check_sources_layout_refresh(browser, result, output):
             "source-details-confirmed-delete",
         ]
     )
+
+
+def check_source_cleanup_and_scroll(browser, result, output):
+    sources = [
+        {
+            **SOURCES[0],
+            "id": f"source-{n}",
+            "title": f"Source {n}",
+            "ref": f"/fixture/source-{n}",
+        }
+        for n in range(30)
+    ]
+    page = browser.new_page(viewport={"width": 1366, "height": 768})
+    page.set_default_timeout(5000)
+    errors, mutations = attach(page, source_rows=sources)
+    page.goto("http://127.0.0.1:8966/sources")
+    first = page.get_by_role("button", name="Open source: Source 0", exact=True)
+    first.click()
+    page.locator("#fullSourceVideo").wait_for()
+    pane = page.locator("#sourceInspector")
+    listing = page.locator("#list")
+    initial_scroll = listing.evaluate("e => e.scrollTop")
+    headings = [
+        page.get_by_role("heading", name="Full transcript", exact=False),
+        page.get_by_role("heading", name="Segments · fixture", exact=True),
+        page.get_by_role("heading", name="Source details", exact=True),
+    ]
+    positions = [heading.bounding_box()["y"] for heading in headings]
+    assert positions[0] < positions[1] < positions[2]
+    assert pane.locator("details").count() == 0
+    assert page.locator(".source-transcript").is_visible()
+    assert page.get_by_role("link", name="Review this source").is_visible()
+    assert page.get_by_role("button", name="Delete source…").is_visible()
+    pane.focus()
+    pane.press("End")
+    page.wait_for_function("document.getElementById('sourceInspector').scrollTop > 200")
+    assert page.evaluate("window.scrollY") == 0
+    assert listing.evaluate("e => e.scrollTop") == initial_scroll
+    page.screenshot(path=str(output / "sources-details-scroll.png"))
+
+    delete_selected = page.get_by_role("button", name="Delete selected", exact=True)
+    assert delete_selected.is_disabled()
+    assert page.get_by_role("button", name="Delete all", exact=True).is_visible()
+    for index in (0, 1):
+        page.get_by_role(
+            "checkbox", name=f"Select source: Source {index}", exact=True
+        ).check()
+    page.locator("#sourceFilter").fill("/fixture/source-10")
+    assert page.locator(".media-row").count() == 1
+    assert page.locator("#sourceSelection").inner_text() == "2 selected"
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    delete_selected.click()
+    assert not mutations
+    messages = []
+
+    def confirm(dialog):
+        messages.append(dialog.message)
+        dialog.accept()
+
+    page.once("dialog", confirm)
+    delete_selected.click()
+    page.get_by_text("Deleted 2 of 2 selected sources.", exact=True).wait_for()
+    assert "hidden by the filter" in messages[0]
+    assert [path for path, _ in mutations] == [
+        "/api/sources/source-0/delete",
+        "/api/sources/source-1/delete",
+    ]
+    assert page.locator("#sourceSelection").inner_text() == "0 selected"
+    assert delete_selected.is_disabled()
+    assert page.locator("#fullSourceVideo").count() == 0
+    page.locator("#sourceFilter").clear()
+    assert page.locator(".media-row").count() == 28
+    assert not errors, errors
+    page.close()
+
+    page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    errors, _ = attach(page, source_rows=sources)
+    page.goto("http://127.0.0.1:8966/sources")
+    page.get_by_role("button", name="Open source: Source 2", exact=True).click()
+    page.get_by_role("heading", name="Source details").scroll_into_view_if_needed()
+    assert page.evaluate("window.scrollY") > 0
+    assert page.locator("#sourceInspector details").count() == 0
+    assert_no_overflow(page)
+    assert not errors, errors
+    page.close()
+    result["scenarios"].extend(
+        (
+            "delete-selected-includes-filtered-rows",
+            "source-inspector-scrolls-through-visible-sections",
+        )
+    )
+    result["screenshots"].append(str(output / "sources-details-scroll.png"))
 
 
 def check(output: Path, channel: str | None = None):
@@ -1620,6 +1712,7 @@ def check(output: Path, channel: str | None = None):
             check_review_boundary_controls(browser, result)
             check_primary_actions(browser, result)
             check_sources_layout_refresh(browser, result, output)
+            check_source_cleanup_and_scroll(browser, result, output)
             page = browser.new_page(
                 viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
             )

@@ -34,7 +34,9 @@ Frozen comparison SHA-256:
   and scrolls independently of the inspector. Opening a row leaves the
   library in place. A title and path filter preserves the batch selection, and
   the footer reports its count even when some rows are filtered out. Opening a
-  preview and selecting a source for scoring are separate actions.
+  preview and selecting a source are separate actions. The footer offers
+  Delete selected and Delete all. Both require confirmation. Delete selected
+  applies only to the confirmed set, including any filtered-out selections.
 - Below 900 px, use 8 px insets and show the library first. Opening a source
   shows a focused detail view while keeping run progress accessible. Back to
   sources restores list position and focus. Insets and gaps derive from the
@@ -49,8 +51,10 @@ Frozen comparison SHA-256:
   player uses the available inspector height with room reserved for timestamp
   controls. The inspector can scroll for short windows, expanded intake, and
   supporting details. On narrow screens the player uses a 16:9 viewing area.
-  Full transcript, profile-scoped segments, source reference and metadata, and
-  confirmed source deletion are available below the preview.
+  The inspector scrolls vertically through Full transcript, Segments, and
+  Source details below the preview. All three sections are visible without
+  expanding controls. Source details retains the reference, metadata, and
+  confirmed individual source deletion.
 - Keep existing Searcher review cards: two equal columns from 900 px, one below;
   within a card, stack below 500 px content width and use 34/66 above it.
 - Use the existing 15 px body scale, operational Arial convention, canonical

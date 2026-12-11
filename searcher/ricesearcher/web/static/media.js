@@ -1,6 +1,6 @@
 "use strict";
 // RiceSearcher Media management. Lists every stored source (url + cached media)
-// and lets the maintainer full-purge one source or the whole cache. Deletes are
+// and lets the maintainer full-purge chosen sources or the whole cache. Deletes are
 // LOCAL only — no external surface is ever contacted. Content strings go through
 // textContent (via el()); el() refuses on* attributes, and source URLs are
 // rendered as text (never an href) so a hostile ref can't become javascript:.
@@ -9,16 +9,20 @@ const listEl = document.getElementById("list");
 const countEl = document.getElementById("count");
 const statusEl = document.getElementById("status");
 const sourceFilter = document.getElementById("sourceFilter");
+const deleteSelectedBtn = document.getElementById("deleteSelectedBtn");
+const clearAllBtn = document.getElementById("clearAllBtn");
 let mediaSources = null;
 let mediaRows = new Map();
 let mediaLoadGeneration = 0;
+let cleanupInProgress = false;
 
 sourceFilter.addEventListener("input", () => {
   renderSources();
   listEl.scrollTop = 0;
 });
 
-document.getElementById("clearAllBtn").addEventListener("click", confirmClearAll);
+deleteSelectedBtn.addEventListener("click", deleteSelected);
+clearAllBtn.addEventListener("click", confirmClearAll);
 
 // Tracks the 5s "disarm" timer for the clear-all confirm so a stale timer from
 // an earlier arm cycle can never silently disarm a later one (review finding).
@@ -29,7 +33,7 @@ function setStatusMsg(text, isError) {
   statusEl.classList.toggle("error", !!isError);
 }
 
-async function load() {
+async function load(refreshContext = "") {
   const generation = ++mediaLoadGeneration;
   let sources;
   try {
@@ -38,7 +42,7 @@ async function load() {
     sources = await res.json();
   } catch (err) {
     if (generation !== mediaLoadGeneration) return;
-    if (mediaSources) setStatusMsg("Failed to refresh sources: " + err.message, true);
+    if (mediaSources) setStatusMsg(refreshContext + "Failed to refresh sources: " + err.message, true);
     else {
       listEl.replaceChildren(el("div", {class: "empty"}, "Failed to load media: " + err.message));
       countEl.textContent = "";
@@ -111,7 +115,8 @@ function sourceFacts(source, compact = false) {
 }
 
 function sourceDetails(source) {
-  const section = el("details", {class: "source-details"}, el("summary", {}, "Source details"));
+  const section = el("section", {class: "source-details", "aria-labelledby": "sourceDetailsHeading"},
+    el("h3", {id: "sourceDetailsHeading", class: "source-section-heading", tabindex: "-1"}, "Source details"));
   const ref = el("p", {class: "media-ref"}, source.ref); // text, never a link
   const facts = el("p", {class: "media-facts"}, sourceFacts(source));
   const msg = el("p", {class: "card-msg", role: "status"});
@@ -134,19 +139,39 @@ function armDelete(actions, delBtn, s, msg) {
   confirmBtn.focus();
 }
 
+function syncDeleteSelected() {
+  deleteSelectedBtn.disabled = cleanupInProgress || !wsSelected.size;
+}
+
+function setCleanupInProgress(active) {
+  cleanupInProgress = active;
+  clearAllBtn.disabled = active;
+  syncDeleteSelected();
+}
+
+function deleteRequest(id) {
+  return fetch("api/sources/" + encodeURIComponent(id) + "/delete", {method: "POST"});
+}
+
 async function doDelete(s, msg, confirmBtn, cancelBtn) {
-  const summary = document.activeElement === confirmBtn ? confirmBtn.closest("details")?.querySelector("summary") : null;
-  summary?.focus({preventScroll: true});
+  if (cleanupInProgress) {
+    cardMsg(msg, "Another deletion is in progress.", true);
+    return;
+  }
+  const heading = document.activeElement === confirmBtn ? document.getElementById("sourceDetailsHeading") : null;
+  heading?.focus({preventScroll: true});
+  disarmClearAll(clearAllBtn);
+  setCleanupInProgress(true);
   confirmBtn.disabled = true;
   cancelBtn.disabled = true;
   cardMsg(msg, "deleting…", false);
   try {
-    const res = await fetch("api/sources/" + encodeURIComponent(s.id) + "/delete", { method: "POST" });
+    const res = await deleteRequest(s.id);
     if (!res.ok) {
       confirmBtn.disabled = false;
       cancelBtn.disabled = false;
       cardMsg(msg, "delete failed (" + res.status + ")", true);
-      if (summary && document.activeElement === summary) confirmBtn.focus();
+      if (heading && document.activeElement === heading) confirmBtn.focus();
       return;
     }
     applySources(mediaSources.filter((source) => source.id !== s.id));
@@ -156,15 +181,59 @@ async function doDelete(s, msg, confirmBtn, cancelBtn) {
     confirmBtn.disabled = false;
     cancelBtn.disabled = false;
     cardMsg(msg, "delete failed: " + err.message, true);
-    if (summary && document.activeElement === summary) confirmBtn.focus();
+    if (heading && document.activeElement === heading) confirmBtn.focus();
+  } finally {
+    setCleanupInProgress(false);
+  }
+}
+
+async function deleteSelected() {
+  if (cleanupInProgress || !wsSelected.size) return;
+  const ids = [...wsSelected];
+  const count = ids.length + (ids.length === 1 ? " selected source" : " selected sources");
+  if (!window.confirm("Delete " + count + "? This includes any selected sources hidden by the filter. Their transcripts and segments will also be deleted.")) return;
+
+  disarmClearAll(clearAllBtn);
+  const moveFocus = document.activeElement === deleteSelectedBtn;
+  if (moveFocus) sourceFilter.focus({preventScroll: true});
+  setCleanupInProgress(true);
+  setStatusMsg("Deleting " + count + "…", false);
+  const removed = new Set();
+  let deleted = 0;
+  let notConfirmed = 0;
+  let blocked = 0;
+  try {
+    for (const id of ids) {
+      try {
+        const response = await deleteRequest(id);
+        if (response.ok) ++deleted;
+        if (response.ok || response.status === 404) removed.add(id);
+        else if (response.status === 409) {
+          blocked = ids.length - removed.size - notConfirmed;
+          break;
+        } else ++notConfirmed;
+      } catch {
+        ++notConfirmed;
+      }
+    }
+    applySources(mediaSources.filter((source) => !removed.has(source.id)));
+    let message = "Deleted " + deleted + " of " + count + ".";
+    const absent = removed.size - deleted;
+    if (absent) message += " Already gone: " + absent + ".";
+    if (notConfirmed) message += " Could not confirm deletion for " + notConfirmed + ".";
+    if (blocked) message += " Processing is active. Deletion was blocked for " + blocked + ".";
+    setStatusMsg(message, !!(notConfirmed || blocked));
+    await load(message + " ");
+  } finally {
+    setCleanupInProgress(false);
   }
 }
 
 function confirmClearAll() {
-  const btn = document.getElementById("clearAllBtn");
-  if (btn.dataset.armed === "1") return;  // the armed click is handled by clearAll
+  const btn = clearAllBtn;
+  if (cleanupInProgress || btn.dataset.armed === "1") return;  // the armed click is handled by clearAll
   btn.dataset.armed = "1";
-  btn.textContent = "Click again to purge everything";
+  btn.textContent = "Confirm delete all";
   setStatusMsg("clearing the cache deletes every source, transcript, and scored slice — click again to confirm.", true);
   // second click within 5s purges; otherwise disarm. Clear any prior timer so a
   // re-arm never leaves an older timer running against the new cycle.
@@ -177,18 +246,14 @@ function disarmClearAll(btn) {
   clearTimeout(clearArmTimer);
   clearArmTimer = null;
   btn.dataset.armed = "";
-  btn.textContent = "Clear entire cache…";
+  btn.textContent = "Delete all";
   btn.removeEventListener("click", clearAll);
 }
 
 async function clearAll() {
-  const btn = document.getElementById("clearAllBtn");
-  // Cancel the pending disarm so it can't fire against a fresh cycle mid-purge.
-  clearTimeout(clearArmTimer);
-  clearArmTimer = null;
-  btn.dataset.armed = "";
-  btn.textContent = "Clear entire cache…";
-  btn.disabled = true;
+  if (cleanupInProgress) return;
+  disarmClearAll(clearAllBtn);
+  setCleanupInProgress(true);
   setStatusMsg("purging cache…", false);
   try {
     const res = await fetch("api/cache/clear", { method: "POST" });
@@ -200,7 +265,7 @@ async function clearAll() {
   } catch (err) {
     setStatusMsg("clear failed: " + err.message, true);
   } finally {
-    btn.disabled = false;
+    setCleanupInProgress(false);
   }
 }
 

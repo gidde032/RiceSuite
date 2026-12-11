@@ -223,7 +223,7 @@ a { color: var(--rice); }
 .source-run-items { max-height: 144px; overflow: auto; padding: var(--searcher-space); }
 .source-run-items p { margin: 0 0 calc(var(--searcher-space) / 2); }
 #intake { padding: var(--searcher-space) calc(1.5 * var(--searcher-space)); border-top: 1px solid var(--hairline); max-height: min(38vh, 340px); overflow: auto; }
-#intake summary, .source-supplement summary { cursor: pointer; }
+#intake summary { cursor: pointer; }
 #intake > .operational { margin: calc(var(--searcher-space) / 2) 0 0; }
 .intake-fields, .settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(2 * var(--searcher-space)); }
 .intake-fields > label, .settings-fields label { display: grid; gap: calc(var(--searcher-space) / 2); min-width: 0; }
@@ -242,6 +242,7 @@ a { color: var(--rice); }
 .source-library-heading h2, .source-manual h3 { margin: 0; font-size: 15px; }
 #sourceFilter { width: 100%; margin-top: var(--searcher-space); background: var(--backdrop); }
 .source-library-footer { font-size: 13px; color: var(--rice); border-top: 1px solid var(--hairline); }
+.source-library-actions { display: flex; flex-wrap: wrap; gap: var(--searcher-space); }
 .source-library-footer button { padding-inline: var(--searcher-space); }
 .media-list { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--control-line) transparent; }
 .media-row { display: flex; align-items: center; gap: calc(var(--searcher-space) / 2); min-height: 56px; padding: calc(var(--searcher-space) / 2) var(--searcher-space); background: var(--interior); border-top: 1px solid var(--hairline); }
@@ -265,9 +266,9 @@ a { color: var(--rice); }
 .source-manual h3 { margin-bottom: calc(var(--searcher-space) / 2); }
 .source-manual .operational:not(:empty) { margin-top: var(--searcher-space); }
 .source-manual input { width: 96px; }
-.source-supplement { display: flex; align-items: start; flex-wrap: wrap; gap: 0 calc(2 * var(--searcher-space)); margin-top: var(--searcher-space); color: var(--rice); }
-.source-supplement details { min-width: 0; }
-.source-supplement details[open] { flex: 1 1 100%; }
+.source-supplement { display: grid; gap: calc(2 * var(--searcher-space)); margin-top: var(--searcher-space); color: var(--rice); }
+.source-supplement > section { min-width: 0; }
+.source-section-heading { font: inherit; padding-block: calc(var(--searcher-space) / 2); }
 .source-supplement .media-ref { margin-bottom: var(--searcher-space); }
 
 @media (min-width: 900px) {

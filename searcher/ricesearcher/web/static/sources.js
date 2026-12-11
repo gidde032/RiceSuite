@@ -28,7 +28,8 @@ function wsSourcesLoaded(sources) {
 }
 
 function wsSyncSelection() {
-  document.getElementById("sourceSelection").textContent = wsSelected.size + " selected for scoring";
+  document.getElementById("sourceSelection").textContent = wsSelected.size + " selected";
+  syncDeleteSelected();
   wsScoreButton.disabled = !wsSelected.size;
   wsScoreButton.textContent = wsSelected.size ? "Score selected (" + wsSelected.size + ")" : "Score selected sources";
 }
@@ -36,7 +37,7 @@ function wsSyncSelection() {
 function wsSourceControls(source) {
   const title = source.title || "(untitled)";
   const check = wsNode("input", null, {
-    type: "checkbox", "aria-label": "Select for scoring: " + title, "data-source-control": "pick"
+    type: "checkbox", "aria-label": "Select source: " + title, "data-source-control": "pick"
   });
   check.checked = wsSelected.has(source.id);
   check.addEventListener("change", () => {
@@ -207,13 +208,12 @@ async function wsOpen(source, button = null) {
     primary.append(heading, player, manual);
 
     const transcript = wsNode("div", detail.transcript || "No transcript text. Manual segments are still available.", {class: "source-transcript"});
-    const transcriptDetails = wsNode("details");
-    transcriptDetails.append(wsNode("summary", "Full transcript · " + detail.transcription_state, {id: "sourceTranscriptHeading"}), transcript);
+    const transcriptSection = wsNode("section", null, {"aria-labelledby": "sourceTranscriptHeading"});
+    transcriptSection.append(wsNode("h3", "Full transcript · " + detail.transcription_state,
+      {id: "sourceTranscriptHeading", class: "source-section-heading"}), transcript);
 
-    const segmentDetails = wsNode("details");
-    segmentDetails.append(wsNode("summary", "Segments"), wsSegmentSummary(slices, profile, source));
     const supplement = wsNode("div", null, {class: "source-supplement"});
-    supplement.append(transcriptDetails, segmentDetails, sourceDetails(source));
+    supplement.append(transcriptSection, wsSegmentSummary(slices, profile, source), sourceDetails(source));
     wsDetail.replaceChildren(primary, supplement);
   } catch (err) {
     if (generation === wsDetailGeneration) {
@@ -231,8 +231,8 @@ function wsSegmentRows(slices) {
 }
 
 function wsSegmentSummary(slices, profile, source) {
-  const summary = wsNode("div", null, {class: "source-segments"});
-  summary.append(wsNode("h3", "Segments · " + profile), wsSegmentRows(slices),
+  const summary = wsNode("section", null, {class: "source-segments", "aria-labelledby": "sourceSegmentsHeading"});
+  summary.append(wsNode("h3", "Segments · " + profile, {id: "sourceSegmentsHeading"}), wsSegmentRows(slices),
     wsNode("a", "Review this source", {href: "./?source=" + encodeURIComponent(source.id) + "&status="}));
   return summary;
 }
