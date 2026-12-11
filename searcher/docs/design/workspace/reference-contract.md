@@ -1,6 +1,8 @@
 # Searcher Split workspace — ratified reference contract
 
 Ratified by Finn, 2026-10-22, including Q10B, Q11A, and the Q12 kind filter.
+Finn ratified the Sources layout refresh on 2026-12-11
+([RiceSuite #101](https://github.com/gidde032/RiceSuite/issues/101)).
 Behavior authority: `searcher/SPEC.md §13`.
 Delivery: [RiceSuite #96](https://github.com/gidde032/RiceSuite/issues/96).
 
@@ -27,15 +29,26 @@ Frozen comparison SHA-256:
   the prototype's palette, independent spacing values, control sizes, initial
   Sources page, or 1024 px preview-only width cap into production.
 - Review remains the landing page and initially shows Candidates, with kind All.
-- At 900 px and above, use the available width with 16 px page insets, a source
-  library `clamp(240px, 30vw, 360px)` wide, and the remaining width for the
-  inspector, separated by 16 px. Derive these insets/gaps from an 8 px
-  `--searcher-space` unit. Below 900 px use 8 px page insets, an initial source
-  list, and focused source detail with Back to sources after opening a source.
-- Source video uses native controls and `object-fit: contain`. Its viewing area
-  uses `aspect-ratio: 16 / 9` with a maximum height of `min(56vh, 480px)`;
-  preserve the full source frame with letterboxing when needed. The player
-  must not expand past that height and push its timestamp form down on laptops.
+- At 900 px and above, the library and inspector share the available width,
+  with 16 px insets and gap. The library is `clamp(240px, 23vw, 320px)` wide
+  and scrolls independently of the inspector. Opening a row leaves the
+  library in place. A title and path filter preserves the batch selection, and
+  the footer reports its count even when some rows are filtered out. Opening a
+  preview and selecting a source for scoring are separate actions.
+- Below 900 px, use 8 px insets and show the library first. Opening a source
+  shows a focused detail view while keeping run progress accessible. Back to
+  sources restores list position and focus. Insets and gaps derive from the
+  8 px `--searcher-space` unit.
+- The inline intake groups local file selection and drop with the URL/path
+  field. Progress sits beside the active action group on wide screens, including
+  Add only and Add & score when intake is expanded. Batch details expose stop
+  and retry. On narrow screens the actions and progress can stack.
+- Source video uses native controls and `object-fit: contain`. On desktop the
+  player uses the available inspector height with room reserved for timestamp
+  controls. The inspector can scroll for short windows, expanded intake, and
+  supporting details. On narrow screens the player uses a 16:9 viewing area.
+  Full transcript, profile-scoped segments, source reference and metadata, and
+  confirmed source deletion are available below the preview.
 - Keep existing Searcher review cards: two equal columns from 900 px, one below;
   within a card, stack below 500 px content width and use 34/66 above it.
 - Use the existing 15 px body scale, operational Arial convention, canonical

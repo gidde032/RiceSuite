@@ -20,7 +20,7 @@ def test_workspace_reuses_tokens_and_derived_spacing():
     assert "--searcher-space: 8px" in workspace
     assert not re.findall(r"#[0-9a-fA-F]{3,8}\b", workspace)
     assert "var(--interior)" in workspace and "var(--control-line)" in workspace
-    assert "clamp(240px, 30vw, 360px)" in workspace
+    assert "clamp(240px, 23vw, 320px)" in workspace
     # Insets/gaps in the new surface must use the named unit, including narrow.
     for property, value in re.findall(
         r"(padding|margin|gap|column-gap)\s*:\s*([^;}]+)", workspace

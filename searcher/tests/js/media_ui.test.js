@@ -216,7 +216,7 @@ function takeRequest(harness, expectedUrl) {
 
 async function boot(initialSources = [], initialResult = "success") {
   const nodes = Object.fromEntries(
-    ["list", "count", "status", "clearAllBtn"].map((id) => [id, new FakeNode("div", id)]),
+    ["list", "count", "status", "clearAllBtn", "sourceFilter"].map((id) => [id, new FakeNode("div", id)]),
   );
   nodes.clearAllBtn.tag = "button";
   nodes.clearAllBtn.textContent = "Clear entire cache…";
@@ -237,6 +237,8 @@ async function boot(initialSources = [], initialResult = "success") {
     console,
     document,
     encodeURIComponent,
+    wsSourcesLoaded: () => null,
+    wsSourceControls: (item) => document.createTextNode(item.title || "(untitled)"),
     fetch(url, options) {
       const pending = deferred();
       const request = { url, options, ...pending };
@@ -258,9 +260,8 @@ async function boot(initialSources = [], initialResult = "success") {
 }
 
 async function armDelete(harness) {
-  const row = harness.nodes.list.children[0];
-  assert.ok(row, "expected a media row");
-  const deleteBtn = findButton(row, "Delete");
+  const row = vm.runInContext("sourceDetails(mediaSources[0])", harness.context);
+  const deleteBtn = findButton(row, "Delete source…");
   assert.ok(deleteBtn);
   await deleteBtn.click();
   return { row, deleteBtn, actions: findNode(row, (node) => node.attributes.class === "media-actions") };
@@ -295,7 +296,6 @@ test("confirming a row delete posts once, ignores repeated clicks while pending,
 
   request.resolve(response({ id: "a", deleted: true }));
   await flush();
-  assert.equal(row.parentNode, null);
   const refresh = takeRequest(harness, "api/sources");
   refresh.resolve(response([]));
   await deleting;
@@ -320,7 +320,6 @@ test("row delete HTTP and network failures retain the row and re-enable both con
     else request.reject(new Error("connection lost"));
     await deleting;
 
-    assert.equal(row.parentNode, harness.nodes.list);
     assert.equal(confirmBtn.disabled, false);
     assert.equal(cancelBtn.disabled, false);
     assert.match(textOf(row), failure === "http" ? /delete failed \(503\)/ : /delete failed: connection lost/);
@@ -464,14 +463,15 @@ test("media rows retain representative byte, duration, missing-media, and text r
   ]);
 
   assert.equal(harness.nodes.count.textContent, "6 sources");
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "a")), /0 B/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "a")), /2:06/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "b")), /media missing/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "kb")), /1\.0 KB/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "ten-kb")), /10 KB/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "mb")), /1\.0 MB/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "gb")), /1\.0 GB/);
-  assert.match(textOf(harness.nodes.list), /javascript:alert\(1\)/);
-  assert.equal(findNode(harness.nodes.list, (node) => node.tag === "a"), null);
+  const details = vm.runInContext("mediaSources.map(sourceDetails)", harness.context);
+  assert.match(textOf(details[0]), /0 B/);
+  assert.match(textOf(details[0]), /2:06/);
+  assert.match(textOf(details[1]), /media missing/);
+  assert.match(textOf(details[2]), /1\.0 KB/);
+  assert.match(textOf(details[3]), /10 KB/);
+  assert.match(textOf(details[4]), /1\.0 MB/);
+  assert.match(textOf(details[5]), /1\.0 GB/);
+  assert.match(textOf(details[1]), /javascript:alert\(1\)/);
+  assert.equal(findNode(details[1], (node) => node.tag === "a"), null);
   assert.match(textOf(harness.nodes.list), /\(untitled\)/);
 });

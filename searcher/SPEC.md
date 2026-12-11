@@ -516,9 +516,13 @@ contract, not a claim that these capabilities are implemented.
   `docs/design/workspace/reference-contract.md` records the exact selected
   artifact, authoritative amendments, style/geometry contract, and required
   intake/playback/manual/review/progress/error/narrow states.
-- At widths below 900 px, Sources first shows its library. Opening a source
-  replaces that list with its player/controls and **Back to sources** (Q11A).
-  At 900 px and above, keep the source library and inspector side by side.
+- For the Sources layout refresh ([RiceSuite #101](https://github.com/gidde032/RiceSuite/issues/101)),
+  Finn selected an independently scrolling desktop library beside a larger
+  full-frame inspector. Filtering by title or path preserves batch selections.
+  The intake and scoring toolbar shares its row with batch progress on wide
+  screens. At widths below 900 px, the library remains the initial view and
+  **Back to sources** restores list position and focus from player detail (Q11A).
+  The reference contract sets the responsive geometry and control placement.
 - Production implementation follows the ratified reference contract and
   `docs/design/workspace/implementation-plan.md`, using a gpt-6.1-sol xhigh
   implementation agent, three cold reviewers (correctness, contracts, skeptic),

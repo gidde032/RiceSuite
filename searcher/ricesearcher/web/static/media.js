@@ -8,6 +8,15 @@
 const listEl = document.getElementById("list");
 const countEl = document.getElementById("count");
 const statusEl = document.getElementById("status");
+const sourceFilter = document.getElementById("sourceFilter");
+let mediaSources = [];
+let mediaRows = new Map();
+let mediaLoadGeneration = 0;
+
+sourceFilter.addEventListener("input", () => {
+  renderSources();
+  listEl.scrollTop = 0;
+});
 
 document.getElementById("clearAllBtn").addEventListener("click", confirmClearAll);
 
@@ -21,68 +30,106 @@ function setStatusMsg(text, isError) {
 }
 
 async function load() {
+  const generation = ++mediaLoadGeneration;
   let sources;
   try {
     const res = await fetch("api/sources");
     if (!res.ok) throw new Error("HTTP " + res.status);
     sources = await res.json();
   } catch (err) {
-    listEl.replaceChildren(el("div", { class: "empty" }, "Failed to load media: " + err.message));
-    countEl.textContent = "";
+    if (generation !== mediaLoadGeneration) return;
+    if (mediaSources.length) setStatusMsg("Failed to refresh sources: " + err.message, true);
+    else {
+      listEl.replaceChildren(el("div", {class: "empty"}, "Failed to load media: " + err.message));
+      countEl.textContent = "";
+    }
     return;
   }
-  if (typeof wsSourcesLoaded === "function") wsSourcesLoaded(sources);
-  countEl.textContent = sources.length + (sources.length === 1 ? " source" : " sources");
-  if (!sources.length) {
-    listEl.replaceChildren(
-      el("div", { class: "empty" }, [
-        el("p", {}, "No stored media."),
-        el("p", {}, [document.createTextNode("Pull a source with "), el("code", {}, "ricesearcher pull <url>"), document.createTextNode(" first.")]),
-      ])
-    );
-    return;
-  }
-  listEl.replaceChildren(...sources.map(row));
+  if (generation !== mediaLoadGeneration) return;
+  mediaSources = sources;
+  const restore = wsSourcesLoaded(sources);
+  renderSources(true);
+  if (restore) wsRestoreLibrary(restore);
 }
 
-function row(s) {
-  const r = el("article", { class: "media-row", "data-id": s.id });
+function renderSources(preservePosition = false) {
+  const query = sourceFilter.value.trim().toLowerCase();
+  const visibleSources = query
+    ? mediaSources.filter(({title, ref}) => [title, ref].some((value) => value?.toLowerCase().includes(query)))
+    : mediaSources;
+  countEl.textContent = query
+    ? visibleSources.length + " of " + mediaSources.length
+    : mediaSources.length + (mediaSources.length === 1 ? " source" : " sources");
 
-  const main = el("div", { class: "media-main" });
-  if (typeof wsSourceControls === "function") main.append(wsSourceControls(s));
-  main.append(el("div", { class: "media-title" }, s.title || "(untitled)"));
-  main.append(el("div", { class: "media-ref" }, s.ref));  // text, never a link
-  const facts = [
-    s.slice_count + (s.slice_count === 1 ? " slice" : " slices"),
-    s.size_bytes == null ? "media missing" : fmtBytes(s.size_bytes),
-  ];
-  if (s.duration_s) facts.push(fmtDur(s.duration_s));
-  if (s.acquired_at) facts.push(s.acquired_at.slice(0, 10));
-  main.append(el("div", { class: "media-facts" }, facts.join("  ·  ")));
+  const active = document.activeElement;
+  const activeId = active?.closest?.(".media-row")?.dataset.id;
+  let anchor;
+  let offset;
+  if (preservePosition && listEl.scrollTop > 0) {
+    const bounds = listEl.getBoundingClientRect();
+    anchor = [...mediaRows.values()].find((row) => row.getBoundingClientRect().bottom > bounds.top);
+    offset = anchor?.getBoundingClientRect().top;
+  }
+  const nextRows = new Map(visibleSources.map((source) => [source.id, row(source)]));
+  const oldScrollTop = listEl.scrollTop;
+  mediaRows = nextRows;
+  if (nextRows.size) listEl.replaceChildren(...nextRows.values());
+  else listEl.replaceChildren(el("p", {class: "empty"}, query
+    ? "No matching sources."
+    : "No stored media. Use Add sources to import a video or audio file."));
+  if (preservePosition) {
+    listEl.scrollTop = oldScrollTop;
+    const nextAnchor = anchor && mediaRows.get(anchor.dataset.id);
+    if (nextAnchor) listEl.scrollTop += nextAnchor.getBoundingClientRect().top - offset;
+  }
+  if (activeId) {
+    const replacement = mediaRows.get(activeId)?.querySelector(`[data-source-control="${active.dataset.sourceControl}"]`);
+    (replacement || sourceFilter).focus({preventScroll: true});
+  }
+}
 
-  const msg = el("div", { class: "card-msg", role: "status", "aria-live": "polite" });
-  const actions = el("div", { class: "media-actions" });
+function row(source) {
+  return el("article", {class: "media-row", "data-id": source.id}, wsSourceControls(source));
+}
 
-  const delBtn = el("button", { class: "danger", type: "button" }, "Delete");
-  delBtn.addEventListener("click", () => armDelete(r, actions, delBtn, s, msg));
+function sourceLibraryButton(id) {
+  return mediaRows.get(id)?.querySelector(".source-open");
+}
+
+function sourceFacts(source, compact = false) {
+  const facts = [source.slice_count + (source.slice_count === 1 ? " segment" : " segments")];
+  if (source.duration_s) facts.unshift(fmtDur(source.duration_s));
+  if (source.size_bytes == null) facts.push("media missing");
+  else if (!compact) facts.push(fmtBytes(source.size_bytes));
+  if (!compact && source.acquired_at) facts.push(source.acquired_at.slice(0, 10));
+  return facts.join(" · ");
+}
+
+function sourceDetails(source) {
+  const section = el("details", {}, el("summary", {}, "Source details"));
+  const ref = el("p", {class: "media-ref"}, source.ref); // text, never a link
+  const facts = el("p", {class: "media-facts"}, sourceFacts(source));
+  const msg = el("p", {class: "card-msg", role: "status"});
+  const actions = el("div", {class: "media-actions"});
+  const delBtn = el("button", {class: "danger", type: "button"}, "Delete source…");
+  delBtn.addEventListener("click", () => armDelete(actions, delBtn, source, msg));
   actions.append(delBtn);
-
-  r.append(main, actions, msg);
-  return r;
+  section.append(el("p", {class: "title"}, source.title || "Untitled source"), ref, facts, actions, msg);
+  return section;
 }
 
 // Two-step confirm: a destructive full-purge (row + transcript + slices + file)
 // should never fire on a single stray click.
-function armDelete(r, actions, delBtn, s, msg) {
+function armDelete(actions, delBtn, s, msg) {
   const confirmBtn = el("button", { class: "danger", type: "button" }, "Confirm delete");
   const cancelBtn = el("button", { type: "button" }, "Cancel");
-  confirmBtn.addEventListener("click", () => doDelete(r, s, msg, confirmBtn, cancelBtn));
-  cancelBtn.addEventListener("click", () => actions.replaceChildren(delBtn));
+  confirmBtn.addEventListener("click", () => doDelete(s, msg, confirmBtn, cancelBtn));
+  cancelBtn.addEventListener("click", () => { actions.replaceChildren(delBtn); delBtn.focus(); });
   actions.replaceChildren(confirmBtn, cancelBtn);
   confirmBtn.focus();
 }
 
-async function doDelete(r, s, msg, confirmBtn, cancelBtn) {
+async function doDelete(s, msg, confirmBtn, cancelBtn) {
   confirmBtn.disabled = true;
   cancelBtn.disabled = true;
   cardMsg(msg, "deleting…", false);
@@ -94,7 +141,6 @@ async function doDelete(r, s, msg, confirmBtn, cancelBtn) {
       cardMsg(msg, "delete failed (" + res.status + ")", true);
       return;
     }
-    r.remove();
     await load();  // refresh the count and any shared-media state
     setStatusMsg("deleted " + (s.title || s.id.slice(0, 8)), false);
   } catch (err) {
@@ -161,7 +207,8 @@ function fmtBytes(n) {
 }
 
 function fmtDur(s) {
-  const m = Math.floor(s / 60), sec = Math.round(s % 60);
+  const rounded = Math.round(s);
+  const m = Math.floor(rounded / 60), sec = rounded % 60;
   return m + ":" + String(sec).padStart(2, "0");
 }
 
