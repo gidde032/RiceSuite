@@ -1222,6 +1222,25 @@ def check_sources_layout_refresh(browser, result, output):
     assert page.evaluate("window.scrollY") == 0
     assert not errors, errors
     page.screenshot(path=str(output / "sources-long-library.png"))
+    page.locator("#scoreSources").click()
+    page.locator(".source-run-summary").get_by_text("Scoring", exact=True).wait_for()
+    page.get_by_text("Segments", exact=True).click()
+    review_link = page.get_by_role("link", name="Review this source")
+    review_link.focus()
+    next(source for source in sources if source["id"] == "source-42")["slice_count"] = 9
+    state["run"].update(status="complete", stage="complete")
+    state["run"]["items"][0].update(state="complete", stage="complete")
+    page.locator(".source-heading .media-facts").get_by_text(
+        "9 segments", exact=False
+    ).wait_for()
+    assert review_link.evaluate("e => document.activeElement === e")
+    button.focus()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_function("document.activeElement.id === 'sourceBack'")
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.wait_for_function(
+        "document.activeElement.closest('[data-id=source-42]') !== null"
+    )
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_function("document.activeElement.id === 'sourceBack'")
     page.locator("#sourceBack").click()

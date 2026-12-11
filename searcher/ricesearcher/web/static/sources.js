@@ -196,7 +196,7 @@ async function wsOpen(source, button = null) {
         msg.replaceChildren(document.createTextNode("Saved manual segment · reviewed, unselected. "), wsNode("a", "View in Review", {href: "./?source=" + encodeURIComponent(result.source_id) + "&kind=manual&status=reviewed&profile=" + encodeURIComponent(profile) + "&slice=" + encodeURIComponent(result.id)}));
         try {
           const fresh = await wsRequest("api/slices?profile=" + encodeURIComponent(profile) + "&source=" + encodeURIComponent(source.id));
-          if (generation === wsDetailGeneration) wsInspector.querySelector(".source-segments")?.replaceWith(wsSegmentSummary(fresh, profile, source));
+          if (generation === wsDetailGeneration) wsInspector.querySelector(".source-segment-rows")?.replaceWith(wsSegmentRows(fresh));
         } catch (err) { msg.append(document.createTextNode(" Segment list could not refresh: " + err.message)); }
       } catch (err) { msg.textContent = err.message; } finally { save.disabled = false; }
     });
@@ -223,12 +223,17 @@ async function wsOpen(source, button = null) {
     }
   }
 }
+function wsSegmentRows(slices) {
+  const rows = wsNode("div", null, {class: "source-segment-rows"});
+  for (const slice of slices) rows.append(wsNode("p", (slice.origin === "manual" ? "Manual / unscored" : "Score " + slice.score.toFixed(2)) + " · " + slice.target_in + "–" + slice.target_out + "s · " + slice.status, {class: "operational"}));
+  if (!slices.length) rows.append(wsNode("p", "No segments under this profile.", {class: "operational"}));
+  return rows;
+}
+
 function wsSegmentSummary(slices, profile, source) {
   const summary = wsNode("div", null, {class: "source-segments"});
-  summary.append(wsNode("h3", "Segments · " + profile));
-  for (const slice of slices) summary.append(wsNode("p", (slice.origin === "manual" ? "Manual / unscored" : "Score " + slice.score.toFixed(2)) + " · " + slice.target_in + "–" + slice.target_out + "s · " + slice.status, {class: "operational"}));
-  if (!slices.length) summary.append(wsNode("p", "No segments under this profile.", {class: "operational"}));
-  summary.append(wsNode("a", "Review this source", {href: "./?source=" + encodeURIComponent(source.id) + "&status="}));
+  summary.append(wsNode("h3", "Segments · " + profile), wsSegmentRows(slices),
+    wsNode("a", "Review this source", {href: "./?source=" + encodeURIComponent(source.id) + "&status="}));
   return summary;
 }
 async function wsBatchFinished() {
@@ -258,13 +263,15 @@ async function wsBatchFinished() {
     if (transcript) transcript.textContent = detail.transcript || "No transcript text. Manual segments are still available.";
     const heading = document.getElementById("sourceTranscriptHeading");
     if (heading) heading.textContent = "Full transcript · " + detail.transcription_state;
-    wsInspector.querySelector(".source-segments")?.replaceWith(wsSegmentSummary(slices, profile, wsOpened));
+    wsInspector.querySelector(".source-segment-rows")?.replaceWith(wsSegmentRows(slices));
   } catch (err) { wsRenderRun("Source results could not refresh: " + err.message); }
 }
 wsProfile.addEventListener("change", () => { localStorage.setItem("ricesearcher.profile", wsProfile.value); if (wsOpened) wsOpen(wsOpened); });
 wsBackButton.addEventListener("click", () => wsRestoreLibrary(wsResetInspector(true)));
 wsNarrow.addEventListener("change", (event) => {
-  if (event.matches && wsOpened && document.activeElement === document.body) wsBackButton.focus();
+  if (!wsOpened || document.activeElement !== document.body) return;
+  const next = event.matches ? wsBackButton : sourceLibraryButton(wsOpened.id) || document.getElementById("sourceFilter");
+  next.focus();
 });
 wsOfflineScore.addEventListener("change", () => {
   document.getElementById("offlineScoreMode").hidden = !wsOfflineScore.checked;
