@@ -557,3 +557,10 @@ test("individual deletion cancels the Delete all prompt alongside its timer", as
   assert.equal(harness.nodes.clearAllBtn.textContent, "Delete all");
   assert.equal(harness.nodes.sourceCleanupStatus.textContent, "");
 });
+
+test("durations round to whole seconds before splitting minutes", async () => {
+  const harness = await boot([]);
+  assert.equal(vm.runInContext("fmtDur(119.6)", harness.context), "2:00");
+  assert.equal(vm.runInContext("fmtDur(59.4)", harness.context), "0:59");
+  assert.equal(vm.runInContext("fmtDur(125.5)", harness.context), "2:06");
+});

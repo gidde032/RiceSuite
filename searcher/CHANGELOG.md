@@ -5,6 +5,20 @@ All notable changes to RiceSearcher are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Changed — RiceSuite #101 (Sources layout refresh)
+
+- The Sources library scrolls on its own beside a larger full-frame player, with a
+  title and path filter that keeps batch selections. Opening a source and selecting
+  it for scoring are separate controls.
+- Intake groups the URL/path field with local file selection and drop. Batch
+  progress sits beside the active add or score actions.
+- **Delete selected** joins **Delete all** (formerly Clear entire cache) in the
+  library footer. Its confirmation covers the exact selected set, including sources
+  hidden by the filter, and reports blocked or unconfirmed deletions.
+- Full transcript, Segments, and Source details stay visible in one scrolling
+  inspector. Source details keeps confirmed single-source deletion.
+- Source durations round to whole seconds, so 119.6 s shows as 2:00, not 1:60.
+
 ### Changed — RiceSuite #23 (automatic boundaries and Review controls)
 
 - Online scoring (CLI and workspace) now finds moments with full-transcript model

@@ -287,9 +287,12 @@ process-local observations are retained; this is not a durable queue or history.
 Browser intake staging lives inside the local cache. A retained failed acquisition
 keeps its input for explicit retry; successful acquisition uses its durable source
 checkpoint. Unstarted uploads are discarded after Stop, orphaned intake is removed
-on process startup, and Clear entire cache includes intake bytes.
+on process startup, and **Delete all** includes intake bytes.
 
-The Sources page retains confirmed source deletion and whole-cache cleanup.
+The Sources library filters by title or path without dropping batch selections.
+Source details offers confirmed single-source deletion. The library footer offers
+**Delete selected**, which confirms the exact selected set, including sources
+hidden by the filter, and **Delete all** for whole-cache cleanup.
 Cleanup is held while a processing batch is active; stop and wait before purging.
 Missing or unsupported browser media receives a playback error; automatic format
 conversion is excluded. Profiles lists and switches profiles without editing them.
