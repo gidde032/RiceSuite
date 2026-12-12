@@ -8,10 +8,10 @@
   <link rel="stylesheet" href="static/slate.css">
   <link rel="stylesheet" href="static/styles.css">
 </head>
-<body>
+<body class="sources-page">
   <header class="topbar">
     <span class="mark"><img src="static/mark.png" alt="" width="26" height="26"></span>
-    <h1 class="app-title">RiceSearcher <span>· Sources</span></h1>
+    <h1 class="app-title">RiceSearcher</h1>
     <nav class="nav" aria-label="Primary">
       <a class="nav-link" href="sources" aria-current="page">Sources</a>
       <a class="nav-link" href="./">Review</a>
@@ -19,33 +19,65 @@
     </nav>
     <div class="filters">
       <label>Profile <select id="workspaceProfile"></select></label>
-      <span id="count" class="count" aria-live="polite"></span>
-      <button id="clearAllBtn" class="danger" type="button">Clear entire cache…</button>
     </div>
   </header>
   <p id="status" class="status" role="status" aria-live="polite"></p>
-  <section class="workspace-tools">
-    <details id="intake"><summary>Add sources</summary>
-      <div class="intake-fields">
-        <label>Source URLs or local paths, one per line<textarea id="sourceRequests" rows="3"></textarea></label>
-        <label id="fileDrop">Choose or drop media files<input id="sourceFiles" type="file" accept="video/*,audio/*,.mkv" multiple></label>
-        <div><button id="clearSourceFiles" type="button">Clear file selection</button></div>
-        <details><summary>Advanced settings</summary><div class="settings-fields">
-          <label>Transcription model <input id="transcriptionModel" value="small"></label>
-          <label>Scoring model override <input id="scoringModel" placeholder="Configured default"></label>
-          <label class="check-label"><input id="offlineScore" type="checkbox"> Offline scoring (heuristic)</label>
-          <label>Duplicate similarity <input id="duplicateThreshold" type="number" min="0" max="1" step="0.01" value="0.65"></label>
-        </div></details>
-        <p id="credentialsNote" class="operational"></p>
-        <div class="actions"><button id="addOnly">Add only</button><button id="addScore" class="primary">Add &amp; score</button></div>
+  <section class="workspace-tools" aria-label="Source actions">
+    <div class="workspace-toolbar">
+      <div class="actions workspace-actions">
+        <button id="intakeToggle" type="button" class="primary" aria-controls="intake" aria-expanded="false">Add sources</button>
+        <button id="scoreSources" type="button" disabled>Score selected sources</button>
+        <button id="checkDuplicates" type="button">Check duplicates</button>
+        <div id="intakeActions" class="actions" hidden>
+          <button id="addOnly" type="button">Add only</button>
+          <button id="addScore" type="button" class="primary">Add &amp; score</button>
+        </div>
+        <span id="offlineScoreMode" class="operational" hidden>Offline scoring</span>
       </div>
-    </details>
-    <div class="actions"><button id="scoreSources">Score selected sources</button><button id="checkDuplicates">Check duplicates</button></div>
+      <section id="batchStrip" class="progress source-batch" aria-label="Batch progress" aria-live="polite" hidden></section>
+    </div>
+    <div id="intake" hidden>
+      <div class="intake-fields">
+        <label>URLs or local paths<textarea id="sourceRequests" rows="2" placeholder="One source per line"></textarea></label>
+        <div id="fileDrop">
+          <input id="sourceFiles" type="file" accept="video/*,audio/*,.mkv" multiple hidden>
+          <button id="chooseSourceFiles" type="button">Choose files</button>
+          <span id="sourceFilesLabel" class="operational" role="status">or drop media here</span>
+          <button id="clearSourceFiles" type="button" hidden>Clear file selection</button>
+        </div>
+      </div>
+      <details><summary>Advanced settings</summary><div class="settings-fields">
+        <label>Transcription model <input id="transcriptionModel" value="small"></label>
+        <label>Scoring model override <input id="scoringModel" placeholder="Configured default"></label>
+        <label class="check-label"><input id="offlineScore" type="checkbox"> Offline scoring (heuristic)</label>
+        <label>Duplicate similarity <input id="duplicateThreshold" type="number" min="0" max="1" step="0.01" value="0.65"></label>
+      </div></details>
+      <p id="credentialsNote" class="operational"></p>
+    </div>
   </section>
-  <section id="batchStrip" class="progress" aria-live="polite" hidden></section>
   <main id="sourceWorkspace" class="source-workspace">
-    <section id="sourceLibrary" aria-label="Source library"><div id="list" class="media-list"></div></section>
-    <section id="sourceInspector" class="source-inspector" aria-label="Source inspector"><p class="empty">Open a source to inspect its media and transcript.</p></section>
+    <section id="sourceLibrary" aria-labelledby="sourceLibraryTitle">
+      <div class="source-library-header">
+        <div class="source-library-heading">
+          <h2 id="sourceLibraryTitle">Source library</h2>
+          <span id="count" class="count" aria-live="polite"></span>
+        </div>
+        <input id="sourceFilter" type="search" aria-label="Filter sources by title or path" placeholder="Filter sources">
+      </div>
+      <div id="list" class="media-list"></div>
+      <div class="source-library-footer">
+        <span id="sourceSelection" aria-live="polite">0 selected</span>
+        <div class="source-library-actions">
+          <button id="deleteSelectedBtn" class="danger" type="button" disabled>Delete selected</button>
+          <button id="clearAllBtn" class="danger" type="button">Delete all</button>
+        </div>
+        <p id="sourceCleanupStatus" class="operational" role="status" tabindex="-1" hidden></p>
+      </div>
+    </section>
+    <section id="sourceInspector" class="source-inspector" aria-label="Source inspector" tabindex="0">
+      <button id="sourceBack" class="source-back" type="button">← Back to sources</button>
+      <div id="sourceDetail"><p class="empty">Open a source to inspect its media and transcript.</p></div>
+    </section>
   </main>
   <script src="static/workspace-run.js"></script>
   <script src="static/sources.js"></script>

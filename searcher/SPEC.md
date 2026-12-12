@@ -124,12 +124,12 @@ files only.
   row-major. A card content width of 500 px uses a 34/66 preview/metadata split;
   narrower cards stack those sections. All controls and source framing remain
   available (RiceSuite #21, [feature reference](../docs/design/issue-21/progress-reference.html)).
-  - **FR-8a — Media management.** The UI includes a media-management page listing
-    every stored source (url, cached media, size, slice count) with a per-source
-    **delete** and a whole-cache **clear**. These are **full-purge** (maintainer-
-    ratified 2026-09-10): deleting a source cascades to its transcript and *all*
-    its candidate slices — including `selected` and `handed_off` rows — and
-    unlinks the on-disk media once no other source references it. The
+  - **FR-8a — Media management.** The Sources page lists every stored source
+    (URL or path, cached media, size, segment count). It offers individual
+    deletion, **Delete selected**, and **Delete all**. The full-purge behavior
+    ratified on 2026-09-10 deletes the source, its transcript, and all its
+    segments, including manual, `selected`, and `handed_off` rows. It unlinks
+    the on-disk media once no other source references it. The
     reference check and the unlink run under the cache's custody lock, which a
     pull also holds when it commits its row (and a failed pull holds for its
     cleanup), so a concurrent same-content pull never leaves a row whose media
@@ -422,6 +422,8 @@ contract, not a claim that these capabilities are implemented.
 - Searcher's navigation is **Sources / Review / Profiles**, inside the existing
   suite Search tab. Sources replaces Media and retains its source-deletion and
   whole-cache controls with their existing confirmations and custody guarantees.
+  The library selection also supports batch deletion after confirmation.
+  The confirmed set includes any selected sources hidden by the library filter.
 - **Review remains the landing page** (Q10B). Preserve its existing default
   candidate-status filter; the new segment-kind filter defaults to All.
 - Sources supports batches of supported source URLs, browser file-picker/drop
@@ -516,9 +518,13 @@ contract, not a claim that these capabilities are implemented.
   `docs/design/workspace/reference-contract.md` records the exact selected
   artifact, authoritative amendments, style/geometry contract, and required
   intake/playback/manual/review/progress/error/narrow states.
-- At widths below 900 px, Sources first shows its library. Opening a source
-  replaces that list with its player/controls and **Back to sources** (Q11A).
-  At 900 px and above, keep the source library and inspector side by side.
+- For the Sources layout refresh ([RiceSuite #101](https://github.com/gidde032/RiceSuite/issues/101)),
+  Finn selected an independently scrolling desktop library beside a larger
+  full-frame inspector. Filtering by title or path preserves batch selections.
+  The intake and scoring toolbar shares its row with batch progress on wide
+  screens. At widths below 900 px, the library remains the initial view and
+  **Back to sources** restores list position and focus from player detail (Q11A).
+  The reference contract sets the responsive geometry and control placement.
 - Production implementation follows the ratified reference contract and
   `docs/design/workspace/implementation-plan.md`, using a gpt-6.1-sol xhigh
   implementation agent, three cold reviewers (correctness, contracts, skeptic),

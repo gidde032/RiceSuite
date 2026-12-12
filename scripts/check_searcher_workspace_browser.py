@@ -36,6 +36,13 @@ VIEWPORTS = [
 REQUIRED_SCENARIOS = {
     "native-playback-seek",
     "empty-library",
+    "long-library-open-and-refresh",
+    "library-filter-preserves-scoring-selection",
+    "intake-progress-alignment-and-file-feedback",
+    "narrow-back-restores-focus-and-scroll",
+    "source-details-confirmed-delete",
+    "delete-selected-includes-filtered-rows",
+    "source-inspector-scrolls-through-visible-sections",
     "reload-observe-only",
     "frozen-run-profile",
     "active-run",
@@ -210,7 +217,9 @@ def window_reply(request):
         request.fulfill(json={"id": sid, "target_in": start, "target_out": end})
 
 
-def attach(page, scenario="normal", run_state=None, receipts=None, hold=None):
+def attach(
+    page, scenario="normal", run_state=None, receipts=None, hold=None, source_rows=None
+):
     errors, mutations = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on(
@@ -342,8 +351,13 @@ def attach(page, scenario="normal", run_state=None, receipts=None, hold=None):
                 saved.append(manual)
                 request.fulfill(json=manual)
             elif path.endswith("/sources"):
-                request.fulfill(json=[] if scenario == "empty" else SOURCES)
-            elif path.endswith("/sources/source") or path.endswith("/sources/missing"):
+                rows = SOURCES if source_rows is None else source_rows
+                request.fulfill(json=[] if scenario == "empty" else rows)
+            elif path.endswith("/delete") and source_rows is not None:
+                source_id = path.split("/")[-2]
+                source_rows[:] = [row for row in source_rows if row["id"] != source_id]
+                request.fulfill(json={"id": source_id, "deleted": True})
+            elif "/sources/" in path and request.request.method == "GET":
                 request.fulfill(
                     status=503 if scenario == "source-error" else 200,
                     json={
@@ -414,7 +428,7 @@ def assert_no_overflow(page):
     )
 
 
-STYLE_CHECK = "() => {\n const resolve = token => {\n   const e=document.createElement('span'); e.style.color=`var(${token})`;\n   document.body.append(e); const result=getComputedStyle(e).color; e.remove(); return result;\n };\n const checks = [\n   ['body','backgroundColor','--midground'], ['body','color','--text'],\n   ['.topbar','backgroundColor','--backdrop'],\n   ['.media-row','backgroundColor','--interior'], ['.media-row','borderTopColor','--hairline'],\n   ['#sourceRequests','backgroundColor','--interior'], ['#sourceRequests','color','--text'],\n   ['#sourceRequests','borderTopColor','--control-line'],\n   ['#manualStart','backgroundColor','--interior'], ['#manualStart','color','--text'],\n   ['#manualStart','borderTopColor','--control-line'],\n   ['.source-transcript','backgroundColor','--interior'], ['.source-transcript','color','--muted'],\n   ['.source-transcript','borderTopColor','--hairline'],\n   ['.source-player','backgroundColor','--backdrop'], ['.source-inspector .title','color','--rice']\n ];\n const mismatches=[];\n for (const [selector,property,token] of checks) {\n   const value=getComputedStyle(document.querySelector(selector))[property], wanted=resolve(token);\n   if(value!==wanted) mismatches.push({selector,property,token,value,wanted});\n }\n const target=matchMedia('(pointer: coarse)').matches?44:36;\n const elements=[...document.querySelectorAll('button,select,input,textarea,summary,.nav-link')];\n const small=[];\n for (const element of elements) {\n   let e=element.type==='checkbox'?element.closest('label'):element;\n   if(!e || !e.getClientRects().length || !e.checkVisibility()) continue;\n   const r=e.getBoundingClientRect();\n   if(r.height<target-.1 || r.width<target-.1) small.push({tag:e.tagName,id:e.id,text:e.textContent.slice(0,60),width:r.width,height:r.height,target});\n }\n return {mismatches,small,checks:checks.length,target,controls:elements.length};\n}"
+STYLE_CHECK = "() => {\n const resolve = token => {\n   const e=document.createElement('span'); e.style.color=`var(${token})`;\n   document.body.append(e); const result=getComputedStyle(e).color; e.remove(); return result;\n };\n const checks = [\n   ['body','backgroundColor','--midground'], ['body','color','--text'],\n   ['.topbar','backgroundColor','--backdrop'],\n   ['#sourceLibrary','backgroundColor','--interior'], ['.media-row','borderTopColor','--hairline'],\n   ['#sourceRequests','backgroundColor','--interior'], ['#sourceRequests','color','--text'],\n   ['#sourceRequests','borderTopColor','--control-line'],\n   ['#manualStart','backgroundColor','--interior'], ['#manualStart','color','--text'],\n   ['#manualStart','borderTopColor','--control-line'],\n   ['.source-transcript','backgroundColor','--interior'], ['.source-transcript','color','--muted'],\n   ['.source-transcript','borderTopColor','--hairline'],\n   ['.source-player','backgroundColor','--backdrop'], ['.source-inspector .title','color','--rice']\n ];\n const mismatches=[];\n for (const [selector,property,token] of checks) {\n   const value=getComputedStyle(document.querySelector(selector))[property], wanted=resolve(token);\n   if(value!==wanted) mismatches.push({selector,property,token,value,wanted});\n }\n const target=matchMedia('(pointer: coarse)').matches?44:36;\n const elements=[...document.querySelectorAll('button,select,input,textarea,summary,.nav-link')];\n const small=[];\n for (const element of elements) {\n   let e=element.type==='checkbox'?element.closest('label'):element;\n   if(!e || !e.getClientRects().length || !e.checkVisibility()) continue;\n   const r=e.getBoundingClientRect();\n   if(r.height<target-.1 || r.width<target-.1) small.push({tag:e.tagName,id:e.id,text:e.textContent.slice(0,60),width:r.width,height:r.height,target});\n }\n return {mismatches,small,checks:checks.length,target,controls:elements.length};\n}"
 
 
 def assert_source_styles(page):
@@ -425,24 +439,23 @@ def assert_source_styles(page):
 
 
 TARGET_CHECK = "() => { const target=matchMedia('(pointer: coarse)').matches?44:36; return [...document.querySelectorAll('button,select,input,textarea,summary,.nav-link')].map(e => e.type==='checkbox'?e.closest('label'):e).filter(e => e && e.getClientRects().length && e.checkVisibility()).map(e => e.getBoundingClientRect().toJSON()).filter(r => r.height<target-.1 || r.width<target-.1); }"
-INTAKE_OPEN = "open => document.querySelectorAll('#intake, #intake details').forEach(d => { d.open = open; })"
 
 
 def assert_intake_and_detail_styles(page):
-    """Check Slate roles and targets with the detail and expanded intake.
-
-    Below 900 px an open detail hides intake, so intake targets are checked
-    again from the library view and the source is then reopened.
-    """
-    page.evaluate(INTAKE_OPEN, True)
+    """Check the full source on both layouts, and visible intake on the library."""
     styles = assert_source_styles(page)
-    if not page.locator("#sourceRequests").is_visible():
+    narrow = page.viewport_size["width"] < 900
+    if narrow:
         page.get_by_role("button", name="Back to sources").click()
-        assert page.locator("#sourceRequests").is_visible()
-        assert page.evaluate(TARGET_CHECK) == [], page.evaluate(TARGET_CHECK)
+    page.locator("#intakeToggle").click()
+    assert page.locator("#sourceRequests").is_visible()
+    page.get_by_text("Advanced settings", exact=True).click()
+    assert page.evaluate(TARGET_CHECK) == [], page.evaluate(TARGET_CHECK)
+    page.get_by_text("Advanced settings", exact=True).click()
+    page.locator("#intakeToggle").click()
+    if narrow:
         page.get_by_role("button", name="Open source").first.click()
         page.locator("#manualStart").wait_for()
-    page.evaluate(INTAKE_OPEN, False)
     return styles
 
 
@@ -829,7 +842,7 @@ def check_primary_actions(browser, result):
         errors, _ = attach(page, run_state=state, receipts=receipts)
         page.goto("http://127.0.0.1:8966/sources")
         page.locator("#workspaceProfile option").first.wait_for(state="attached")
-        page.locator("#intake > summary").click()
+        page.locator("#intakeToggle").click()
         page.get_by_text("Advanced settings", exact=True).click()
         page.locator("#transcriptionModel").fill("tiny")
         page.locator("#duplicateThreshold").fill("0.72")
@@ -851,9 +864,13 @@ def check_primary_actions(browser, result):
             page.locator("#addScore").click()
         elif mode == "score-sources":
             page.locator("#sourceLibrary input[type=checkbox]").first.check()
+            page.locator("#intakeToggle").click()
+            assert page.locator("#offlineScoreMode").is_visible()
             page.locator("#scoreSources").click()
+            assert "Offline scoring" in page.locator(".source-run-summary").inner_text()
         else:
             page.locator("#scoringModel").fill("irrelevant-for-duplicates")
+            page.locator("#intakeToggle").click()
             page.locator("#checkDuplicates").click()
         page.locator("#batchStrip strong").wait_for()
         assert len(receipts) == 1, (mode, receipts)
@@ -906,12 +923,12 @@ def check_primary_actions(browser, result):
             page.wait_for_function("workspaceRun.status === 'active'")
             assert len(receipts) == 2 and receipts[-1]["path"].endswith("/retry")
             assert set(receipts[-1]["data"]) == {"attempt_key"}
-            assert "fixture" in page.locator("#batchStrip strong").inner_text()
+            assert "fixture" in page.locator(".source-run-summary").inner_text()
         if mode == "picker":
             state["run"]["status"] = "complete"
             page.wait_for_function("workspaceRun.status === 'complete'")
             page.locator("#sourceRequests").fill("/fixture/next.mp4")
-            page.locator("#clearSourceFiles").click()
+            assert page.locator("#clearSourceFiles").is_hidden()
             assert page.locator("#sourceRequests").input_value() == "/fixture/next.mp4"
             assert page.locator("#sourceFiles").evaluate("e => e.files.length") == 0
             page.locator("#addOnly").click()
@@ -994,7 +1011,7 @@ def _audit_intake_clears(browser):
         attach(page, scenario, run_state=state, receipts=receipts)
         page.goto("http://127.0.0.1:8966/sources")
         page.locator("#workspaceProfile option").first.wait_for(state="attached")
-        page.locator("#intake > summary").click()
+        page.locator("#intakeToggle").click()
         page.locator("#sourceFiles").set_input_files(
             ROOT / "tests/fixtures/workspace/source.mp4"
         )
@@ -1039,7 +1056,7 @@ def _audit_laptop_fold(browser):
     page, errors, _ = _open_source(browser, 1366, 768)
     bottom = page.locator(".segment-form").bounding_box()
     assert bottom["y"] + bottom["height"] <= 768, bottom
-    page.locator("#intake > summary").click()
+    page.locator("#intakeToggle").click()
     assert page.locator("#sourceRequests").is_visible()
     assert_no_overflow(page)
     page.close()
@@ -1054,7 +1071,7 @@ def _audit_control_heights(browser):
         assert max(heights) - min(heights) < 0.5, (width, heights)
         if width < 900:
             page.get_by_role("button", name="Back to sources").click()
-        page.locator("#intake > summary").click()
+        page.locator("#intakeToggle").click()
         page.get_by_text("Advanced settings", exact=True).click()
         pair = [
             page.locator(s).bounding_box()["height"]
@@ -1080,7 +1097,7 @@ def _audit_mark_grouping(browser):
 def _audit_narrow_tools(browser):
     for width in (390, 900):
         page, _, _ = _open_source(browser, width, 844)
-        tools = page.locator(".workspace-tools")
+        tools = page.locator(".workspace-actions")
         assert tools.is_visible() == (width >= 900), (width, "tools")
         if width < 900:
             page.get_by_role("button", name="Back to sources").click()
@@ -1125,6 +1142,332 @@ def check_audit_repairs(browser, result):
     result["scenarios"].extend(AUDIT_REPAIRS)
 
 
+def check_sources_layout_refresh(browser, result, output):
+    sources = [
+        {
+            **SOURCES[0],
+            "id": f"source-{n}",
+            "title": f"Session recording {n}",
+            "ref": f"/synthetic/archive-{n}.mp4",
+        }
+        for n in range(60)
+    ]
+    state, receipts = {"run": None}, []
+    page = browser.new_page(viewport={"width": 1366, "height": 768})
+    page.set_default_timeout(5000)
+    errors, _ = attach(page, run_state=state, receipts=receipts, source_rows=sources)
+    page.goto("http://127.0.0.1:8966/sources")
+    row = page.locator('[data-id="source-42"]')
+    button = row.get_by_role("button")
+    button.scroll_into_view_if_needed()
+    row_top = row.bounding_box()["y"]
+    library = page.locator("#list")
+    assert library.evaluate("e => e.scrollTop") > 1000
+    button.press("Enter")
+    page.locator("#fullSourceVideo").wait_for()
+    assert page.get_by_role("heading", name="Session recording 42").is_visible()
+    assert page.evaluate("window.scrollY") == 0
+    assert abs(row.bounding_box()["y"] - row_top) < 1
+    assert page.locator("#manualStart").bounding_box()["y"] < 768
+
+    filter_input = page.locator("#sourceFilter")
+    row.get_by_role("checkbox").check()
+    filter_input.fill("archive-13")
+    page.get_by_role("button", name="Open source: Session recording 13").wait_for()
+    assert page.locator(".media-row").count() == 1
+    assert page.locator("#sourceSelection").inner_text() == "1 selected"
+    assert page.get_by_role("heading", name="Session recording 42").is_visible()
+    page.get_by_role("button", name="Score selected (1)").click()
+    page.locator(".source-run-summary").get_by_text("Scoring", exact=True).wait_for()
+    assert receipts[0]["data"]["source_ids"] == ["source-42"]
+
+    page.locator("#intakeToggle").click()
+    add = page.locator("#addScore").bounding_box()
+    run = page.locator(".source-run-summary").bounding_box()
+    assert run["x"] > add["x"] + add["width"] and add["y"] <= run["y"] + run["height"]
+    page.locator("#sourceFiles").set_input_files(
+        [
+            {"name": name, "mimeType": "video/mp4", "buffer": b"fixture"}
+            for name in ("sample-a.mp4", "sample-b.mp4")
+        ]
+    )
+    assert page.locator("#sourceFilesLabel").inner_text() == "2 files selected"
+    page.locator("#sourceRequests").fill("/fixture/other.mp4")
+    page.locator("#addScore").click()
+    page.get_by_text("Add files and URL/path entries as separate batches.").wait_for()
+    assert len(receipts) == 1
+    page.screenshot(path=str(output / "sources-intake-active.png"))
+    page.locator("#clearSourceFiles").click()
+    assert page.locator("#sourceRequests").input_value() == "/fixture/other.mp4"
+    assert page.locator("#sourceFilesLabel").inner_text() == "or drop media here"
+    page.locator("#intakeToggle").click()
+
+    filter_input.clear()
+    button.scroll_into_view_if_needed()
+    page.locator("#manualStart").fill("2")
+    button.focus()
+    row_offset = row.bounding_box()["y"] - library.bounding_box()["y"]
+    sources.insert(0, {**sources[0], "id": "inserted", "title": "New session"})
+    state["run"].update(status="complete", stage="complete", stop_requested=True)
+    state["run"]["items"][0].update(state="complete", stage="complete")
+    next(source for source in sources if source["id"] == "source-42")["slice_count"] = 8
+    page.locator('[data-id="inserted"]').wait_for(state="attached")
+    refreshed_offset = row.bounding_box()["y"] - library.bounding_box()["y"]
+    assert abs(refreshed_offset - row_offset) < 1, (row_offset, refreshed_offset)
+    assert button.evaluate("e => document.activeElement === e")
+    assert page.locator(".source-run-summary strong").inner_text() == "Complete"
+    page.locator(".source-heading .media-facts").get_by_text(
+        "8 segments", exact=False
+    ).wait_for()
+    assert page.locator("#manualStart").input_value() == "2"
+    assert page.evaluate("window.scrollY") == 0
+    assert not errors, errors
+    page.screenshot(path=str(output / "sources-long-library.png"))
+    page.locator("#scoreSources").click()
+    page.locator(".source-run-summary").get_by_text("Scoring", exact=True).wait_for()
+    review_link = page.get_by_role("link", name="Review this source")
+    review_link.focus()
+    next(source for source in sources if source["id"] == "source-42")["slice_count"] = 9
+    state["run"].update(status="complete", stage="complete")
+    state["run"]["items"][0].update(state="complete", stage="complete")
+    page.locator(".source-heading .media-facts").get_by_text(
+        "9 segments", exact=False
+    ).wait_for()
+    assert review_link.evaluate("e => document.activeElement === e")
+    button.focus()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_function("document.activeElement.id === 'sourceBack'")
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.wait_for_function(
+        "document.activeElement.closest('[data-id=source-42]') !== null"
+    )
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_function("document.activeElement.id === 'sourceBack'")
+    page.locator("#sourceBack").click()
+    assert button.evaluate("e => document.activeElement === e")
+    assert 0 <= button.bounding_box()["y"] < 844
+    page.close()
+
+    state["run"].update(status="active", stage="scoring", stop_requested=False)
+    state["run"]["items"][0].update(state="active", stage="scoring")
+    page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    page.set_default_timeout(5000)
+    errors, mutations = attach(page, run_state=state, source_rows=sources)
+    page.goto("http://127.0.0.1:8966/sources")
+    page.locator(".source-run-summary").wait_for()
+    button = page.get_by_role("button", name="Open source: Session recording 42")
+    button.scroll_into_view_if_needed()
+    previous_offset = button.bounding_box()["y"]
+    assert page.evaluate("window.scrollY") > 1000
+    button.click()
+    page.locator("#fullSourceVideo").wait_for()
+    assert page.locator("#batchStrip").is_visible()
+    assert page.locator("#sourceBack").evaluate("e => document.activeElement === e")
+    page.screenshot(path=str(output / "sources-narrow-progress.png"))
+    page.locator("#batchStrip summary").click()
+    assert (
+        page.locator(".source-run-items").bounding_box()["width"]
+        >= page.locator("#batchStrip").bounding_box()["width"] - 1
+    )
+    page.locator("#batchStrip summary").click()
+    sources[:0] = [{**sources[0], "id": f"mobile-insert-{i}"} for i in range(20)]
+    state["run"].update(status="complete", stage="complete")
+    state["run"]["items"][0].update(state="complete", stage="complete")
+    page.locator('[data-id="mobile-insert-19"]').wait_for(state="attached")
+    page.get_by_role("button", name="Back to sources").click()
+    assert button.evaluate("e => document.activeElement === e")
+    assert abs(button.bounding_box()["y"] - previous_offset) <= 1
+
+    button.click()
+    page.get_by_role("heading", name="Source details", exact=True).wait_for()
+    assert page.get_by_text("/synthetic/archive-42.mp4", exact=True).is_visible()
+    page.get_by_role("button", name="Delete source…").click()
+    assert not mutations
+    page.get_by_role("button", name="Confirm delete").click()
+    page.get_by_text("deleted Session recording 42").wait_for()
+    assert page.locator("#sourceLibrary").is_visible()
+    assert not button.count()
+    assert [path for path, _ in mutations] == ["/api/sources/source-42/delete"]
+    assert not errors, errors
+    page.close()
+
+    page = browser.new_page(viewport={"width": 1024, "height": 768})
+    page.set_default_timeout(5000)
+    deleted = False
+    rows = [*SOURCES]
+    _, mutations = attach(page, "source-error", source_rows=rows)
+
+    def fail_delete_refresh(route):
+        nonlocal deleted
+        if route.request.url.endswith("/source/delete"):
+            deleted = True
+            route.fallback()
+        elif deleted:
+            route.fulfill(
+                status=503, json={"detail": "Synthetic library refresh failure"}
+            )
+        else:
+            route.fallback()
+
+    page.route("**/api/sources", fail_delete_refresh)
+    page.route("**/api/sources/source/delete", fail_delete_refresh)
+    page.goto("http://127.0.0.1:8966/sources")
+    row = page.locator('[data-id="source"]')
+    row.get_by_role("checkbox").check()
+    row.get_by_role("button").click()
+    page.get_by_text("Synthetic source read failure", exact=True).wait_for()
+    page.get_by_role("heading", name="Source details", exact=True).wait_for()
+    page.get_by_role("button", name="Delete source…").click()
+    page.get_by_role("button", name="Confirm delete").click()
+    page.get_by_text("Failed to refresh sources: HTTP 503").wait_for()
+    assert not row.count()
+    assert page.locator("#sourceSelection").inner_text() == "0 selected"
+    assert page.locator("#sourceFilter").evaluate("e => document.activeElement === e")
+    assert [path for path, _ in mutations] == ["/api/sources/source/delete"]
+    page.close()
+
+    result["screenshots"].extend(
+        str(output / filename)
+        for filename in (
+            "sources-intake-active.png",
+            "sources-long-library.png",
+            "sources-narrow-progress.png",
+        )
+    )
+    result["scenarios"].extend(
+        [
+            "long-library-open-and-refresh",
+            "library-filter-preserves-scoring-selection",
+            "intake-progress-alignment-and-file-feedback",
+            "narrow-back-restores-focus-and-scroll",
+            "source-details-confirmed-delete",
+        ]
+    )
+
+
+def check_source_cleanup_and_scroll(browser, result, output):
+    sources = [
+        {
+            **SOURCES[0],
+            "id": f"source-{n}",
+            "title": f"Source {n}",
+            "ref": f"/fixture/source-{n}",
+        }
+        for n in range(30)
+    ]
+    page = browser.new_page(viewport={"width": 1366, "height": 768})
+    page.set_default_timeout(5000)
+    errors, mutations = attach(page, source_rows=sources)
+    page.goto("http://127.0.0.1:8966/sources")
+    first = page.get_by_role("button", name="Open source: Source 0", exact=True)
+    first.click()
+    page.locator("#fullSourceVideo").wait_for()
+    pane = page.locator("#sourceInspector")
+    listing = page.locator("#list")
+    initial_scroll = listing.evaluate("e => e.scrollTop")
+    headings = [
+        page.get_by_role("heading", name="Full transcript", exact=False),
+        page.get_by_role("heading", name="Segments · fixture", exact=True),
+        page.get_by_role("heading", name="Source details", exact=True),
+    ]
+    positions = [heading.bounding_box()["y"] for heading in headings]
+    assert positions[0] < positions[1] < positions[2]
+    assert pane.locator("details").count() == 0
+    assert page.locator(".source-transcript").is_visible()
+    assert page.get_by_role("link", name="Review this source").is_visible()
+    assert page.get_by_role("button", name="Delete source…").is_visible()
+    pane.focus()
+    pane.press("End")
+    page.wait_for_function("""() => {
+      const pane = document.getElementById('sourceInspector');
+      return pane.scrollTop > 200 && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 2;
+    }""")
+    assert page.evaluate("window.scrollY") == 0
+    assert listing.evaluate("e => e.scrollTop") == initial_scroll
+    page.screenshot(path=str(output / "sources-details-scroll.png"))
+
+    delete_selected = page.get_by_role("button", name="Delete selected", exact=True)
+    assert delete_selected.is_disabled()
+    assert page.get_by_role("button", name="Delete all", exact=True).is_visible()
+    for index in (0, 1):
+        page.get_by_role(
+            "checkbox", name=f"Select source: Source {index}", exact=True
+        ).check()
+    page.locator("#sourceFilter").fill("/fixture/source-10")
+    assert page.locator(".media-row").count() == 1
+    assert page.locator("#sourceSelection").inner_text() == "2 selected"
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    delete_selected.click()
+    assert not mutations
+    messages = []
+
+    def confirm(dialog):
+        messages.append(dialog.message)
+        dialog.accept()
+
+    page.once("dialog", confirm)
+    delete_selected.click()
+    page.get_by_text("Deleted 2 of 2 selected sources.", exact=True).wait_for()
+    assert "hidden by the filter" in messages[0]
+    assert [path for path, _ in mutations] == [
+        "/api/sources/source-0/delete",
+        "/api/sources/source-1/delete",
+    ]
+    assert page.locator("#sourceSelection").inner_text() == "0 selected"
+    assert delete_selected.is_disabled()
+    assert page.locator("#fullSourceVideo").count() == 0
+    page.locator("#sourceFilter").clear()
+    assert page.locator(".media-row").count() == 28
+    assert not errors, errors
+    page.close()
+
+    page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    errors, mobile_mutations = attach(page, source_rows=sources)
+    page.goto("http://127.0.0.1:8966/sources")
+    page.get_by_role("button", name="Open source: Source 2", exact=True).click()
+    page.get_by_role("heading", name="Source details").scroll_into_view_if_needed()
+    assert page.evaluate("window.scrollY") > 0
+    assert page.locator("#sourceInspector details").count() == 0
+    assert_no_overflow(page)
+    page.get_by_role("button", name="Back to sources").click()
+    page.get_by_role("checkbox", name="Select source: Source 3", exact=True).check()
+    footer_button = page.get_by_role("button", name="Delete selected", exact=True)
+    footer_button.scroll_into_view_if_needed()
+    page.once("dialog", lambda dialog: dialog.accept())
+    footer_button.press("Enter")
+    feedback = page.get_by_text("Deleted 1 of 1 selected source.", exact=True)
+    feedback.wait_for()
+    assert feedback.evaluate("e => document.activeElement === e")
+    feedback_box = feedback.bounding_box()
+    assert 0 <= feedback_box["y"] and feedback_box["y"] + feedback_box["height"] <= 844
+    assert [path for path, _ in mobile_mutations] == ["/api/sources/source-3/delete"]
+    assert not errors, errors
+
+    page.set_viewport_size({"width": 320, "height": 800})
+    page.get_by_role("checkbox", name="Select source: Source 4", exact=True).check()
+    page.route(
+        "**/api/sources/source-4/delete", lambda route: route.fulfill(status=409)
+    )
+    page.route("**/api/sources", lambda route: route.fulfill(status=503))
+    footer_button.scroll_into_view_if_needed()
+    page.once("dialog", lambda dialog: dialog.accept())
+    footer_button.press("Enter")
+    feedback = page.get_by_text("Failed to refresh sources: HTTP 503", exact=False)
+    feedback.wait_for()
+    assert feedback.evaluate("e => document.activeElement === e")
+    feedback_box = feedback.bounding_box()
+    assert 0 <= feedback_box["y"] and feedback_box["y"] + feedback_box["height"] <= 800
+    assert page.locator("#sourceSelection").inner_text() == "1 selected"
+    page.close()
+    result["scenarios"].extend(
+        (
+            "delete-selected-includes-filtered-rows",
+            "source-inspector-scrolls-through-visible-sections",
+        )
+    )
+    result["screenshots"].append(str(output / "sources-details-scroll.png"))
+
+
 def check(output: Path, channel: str | None = None):
     output.mkdir(parents=True, exist_ok=True)
     result = {"viewports": [], "scenarios": [], "screenshots": []}
@@ -1155,10 +1498,20 @@ def check(output: Path, channel: str | None = None):
                 assert geometry["body"] == "15px" and geometry["font"].startswith(
                     "Arial"
                 )
-                assert geometry["player"]["height"] <= min(height * 0.56, 480) + 1
                 assert geometry["form"]["y"] >= geometry["player"]["bottom"]
                 if width >= 900:
-                    assert 240 <= geometry["library"] <= 360
+                    assert 240 <= geometry["library"] <= 320
+                    previous_library = min(max(240, width * 0.3), 360)
+                    previous_height = min(
+                        (width - 48 - previous_library) * 9 / 16, height * 0.56, 480
+                    )
+                    assert geometry["player"]["height"] > previous_height, geometry
+                    assert geometry["form"]["bottom"] <= height, geometry
+                else:
+                    player_box = geometry["player"]
+                    assert (
+                        abs(player_box["width"] / player_box["height"] - 16 / 9) < 0.02
+                    ), geometry
                 assert_no_overflow(page)
                 page.evaluate(
                     "document.documentElement.style.setProperty('--searcher-space','12px')"
@@ -1296,7 +1649,7 @@ def check(output: Path, channel: str | None = None):
             errors, _ = attach(page, "empty")
             page.goto("http://127.0.0.1:8966/sources")
             page.get_by_text("No stored media.").wait_for()
-            page.locator("#intake").click()
+            page.locator("#intakeToggle").click()
             assert page.locator("#addOnly").bounding_box()["height"] >= 44
             assert_no_overflow(page)
             assert not errors, errors
@@ -1309,7 +1662,7 @@ def check(output: Path, channel: str | None = None):
                 page.locator("#workspaceProfile option").first.wait_for(
                     state="attached"
                 )
-                page.locator("#intake summary").first.click()
+                page.locator("#intakeToggle").click()
                 page.locator("#sourceRequests").fill("/fixture/source.mp4")
                 page.locator("#addOnly").click()
                 page.locator("#batchStrip strong").wait_for()
@@ -1319,21 +1672,28 @@ def check(output: Path, channel: str | None = None):
                 page.reload()
                 page.locator("#batchStrip strong").wait_for()
                 assert len([m for m in mutations if m[0] == "/api/runs"]) == 1
-                page.get_by_role("button", name="Stop after current source").click()
+                page.locator("#batchStrip summary").click()
+                page.get_by_role("button", name="Stop after current source").press(
+                    "Enter"
+                )
                 page.get_by_role(
                     "button", name="Stopping after current source"
                 ).wait_for()
                 assert len([m for m in mutations if m[0].endswith("/stop")]) == 1
+                assert page.locator("#batchStrip summary").evaluate(
+                    "e => document.activeElement === e"
+                )
                 # Render a source-specific failure snapshot through the same production renderer.
                 page.evaluate(
                     "workspaceRun = {...workspaceRun, status:'complete', stage:'complete', duplicate_error:'Synthetic duplicate failure', items:[{request:'Long source '.repeat(80),state:'failed',stage:'scoring',error:'Synthetic score failure'}]}; wsRenderRun()"
                 )
-                page.locator("#batchStrip summary").click()
+                assert page.locator("#batchStrip details").evaluate("e => e.open")
                 assert (
                     "Synthetic score failure"
                     in page.locator("#batchStrip").inner_text()
                 )
                 assert page.get_by_role("button", name="Retry failed work").is_visible()
+                assert page.get_by_text("Finished with errors", exact=True).is_visible()
                 assert_no_overflow(page)
                 if scenario == "normal":
                     assert not errors, errors
@@ -1382,6 +1742,8 @@ def check(output: Path, channel: str | None = None):
             check_review_repairs(browser, result)
             check_review_boundary_controls(browser, result)
             check_primary_actions(browser, result)
+            check_sources_layout_refresh(browser, result, output)
+            check_source_cleanup_and_scroll(browser, result, output)
             page = browser.new_page(
                 viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
             )

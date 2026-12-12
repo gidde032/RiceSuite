@@ -216,11 +216,13 @@ function takeRequest(harness, expectedUrl) {
 
 async function boot(initialSources = [], initialResult = "success") {
   const nodes = Object.fromEntries(
-    ["list", "count", "status", "clearAllBtn"].map((id) => [id, new FakeNode("div", id)]),
+    ["list", "count", "status", "clearAllBtn", "deleteSelectedBtn", "sourceCleanupStatus", "sourceFilter"].map((id) => [id, new FakeNode("div", id)]),
   );
   nodes.clearAllBtn.tag = "button";
-  nodes.clearAllBtn.textContent = "Clear entire cache…";
-
+  nodes.clearAllBtn.textContent = "Delete all";
+  nodes.deleteSelectedBtn.tag = "button";
+  const selected = new Set();
+  const confirmations = [];
   const requests = [];
   const allRequests = [];
   const scheduler = new TimerScheduler();
@@ -237,6 +239,14 @@ async function boot(initialSources = [], initialResult = "success") {
     console,
     document,
     encodeURIComponent,
+    wsSelected: selected,
+    window: {confirm: (message) => { confirmations.push(message); return true; }},
+    wsSourcesLoaded: (sources) => {
+      const ids = new Set(sources.map((item) => item.id));
+      for (const id of selected) if (!ids.has(id)) selected.delete(id);
+      return null;
+    },
+    wsSourceControls: (item) => document.createTextNode(item.title || "(untitled)"),
     fetch(url, options) {
       const pending = deferred();
       const request = { url, options, ...pending };
@@ -248,7 +258,7 @@ async function boot(initialSources = [], initialResult = "success") {
     clearTimeout: scheduler.clearTimeout.bind(scheduler),
   });
   vm.runInContext(MEDIA_JS, context);
-  const harness = { context, nodes, requests, allRequests, scheduler };
+  const harness = { context, nodes, requests, allRequests, scheduler, selected, confirmations };
   const request = takeRequest(harness, "api/sources");
   if (initialResult === "success") request.resolve(response(initialSources));
   else if (initialResult === "http-error") request.resolve(response({}, false, 503));
@@ -258,9 +268,8 @@ async function boot(initialSources = [], initialResult = "success") {
 }
 
 async function armDelete(harness) {
-  const row = harness.nodes.list.children[0];
-  assert.ok(row, "expected a media row");
-  const deleteBtn = findButton(row, "Delete");
+  const row = vm.runInContext("sourceDetails(mediaSources[0])", harness.context);
+  const deleteBtn = findButton(row, "Delete source…");
   assert.ok(deleteBtn);
   await deleteBtn.click();
   return { row, deleteBtn, actions: findNode(row, (node) => node.attributes.class === "media-actions") };
@@ -295,7 +304,6 @@ test("confirming a row delete posts once, ignores repeated clicks while pending,
 
   request.resolve(response({ id: "a", deleted: true }));
   await flush();
-  assert.equal(row.parentNode, null);
   const refresh = takeRequest(harness, "api/sources");
   refresh.resolve(response([]));
   await deleting;
@@ -320,7 +328,6 @@ test("row delete HTTP and network failures retain the row and re-enable both con
     else request.reject(new Error("connection lost"));
     await deleting;
 
-    assert.equal(row.parentNode, harness.nodes.list);
     assert.equal(confirmBtn.disabled, false);
     assert.equal(cancelBtn.disabled, false);
     assert.match(textOf(row), failure === "http" ? /delete failed \(503\)/ : /delete failed: connection lost/);
@@ -335,13 +342,13 @@ test("clear-all first click arms without posting, and its timer disarms it after
   await btn.click();
   assert.equal(harness.requests.length, 0);
   assert.equal(btn.dataset.armed, "1");
-  assert.equal(btn.textContent, "Click again to purge everything");
+  assert.equal(btn.textContent, "Confirm delete all");
 
   harness.scheduler.advance(4999);
   assert.equal(btn.dataset.armed, "1");
   harness.scheduler.advance(1);
   assert.equal(btn.dataset.armed, "");
-  assert.equal(btn.textContent, "Clear entire cache…");
+  assert.equal(btn.textContent, "Delete all");
   assert.equal(harness.requests.length, 0);
 });
 
@@ -366,7 +373,7 @@ test("clear-all confirmation posts once, ignores repeated clicks while pending, 
 
   assert.equal(btn.disabled, false);
   assert.equal(harness.nodes.count.textContent, "0 sources");
-  assert.equal(harness.nodes.status.textContent, "purged 2 source(s), removed 2 file(s)");
+  assert.equal(harness.nodes.sourceCleanupStatus.textContent, "purged 2 source(s), removed 2 file(s)");
   assert.equal(
     harness.allRequests.filter((item) => item.url === "api/cache/clear").length,
     1,
@@ -381,7 +388,7 @@ test("an expired clear-all cycle can re-arm without an old timer disarming the f
   harness.scheduler.advance(5000);
   await btn.click();
   assert.equal(btn.dataset.armed, "1");
-  assert.equal(btn.textContent, "Click again to purge everything");
+  assert.equal(btn.textContent, "Confirm delete all");
 
   harness.scheduler.advance(4999);
   assert.equal(btn.dataset.armed, "1");
@@ -429,7 +436,7 @@ test("clear-all HTTP and network failures always re-enable the control", async (
     assert.equal(btn.disabled, false);
     assert.equal(btn.dataset.armed, "");
     assert.match(
-      harness.nodes.status.textContent,
+      harness.nodes.sourceCleanupStatus.textContent,
       failure === "http" ? /clear failed: cache busy/ : /clear failed: connection lost/,
     );
   }
@@ -464,14 +471,96 @@ test("media rows retain representative byte, duration, missing-media, and text r
   ]);
 
   assert.equal(harness.nodes.count.textContent, "6 sources");
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "a")), /0 B/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "a")), /2:06/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "b")), /media missing/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "kb")), /1\.0 KB/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "ten-kb")), /10 KB/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "mb")), /1\.0 MB/);
-  assert.match(textOf(findNode(harness.nodes.list, (node) => node.attributes["data-id"] === "gb")), /1\.0 GB/);
-  assert.match(textOf(harness.nodes.list), /javascript:alert\(1\)/);
-  assert.equal(findNode(harness.nodes.list, (node) => node.tag === "a"), null);
+  const details = vm.runInContext("mediaSources.map(sourceDetails)", harness.context);
+  assert.match(textOf(details[0]), /0 B/);
+  assert.match(textOf(details[0]), /2:06/);
+  assert.match(textOf(details[1]), /media missing/);
+  assert.match(textOf(details[2]), /1\.0 KB/);
+  assert.match(textOf(details[3]), /10 KB/);
+  assert.match(textOf(details[4]), /1\.0 MB/);
+  assert.match(textOf(details[5]), /1\.0 GB/);
+  assert.match(textOf(details[1]), /javascript:alert\(1\)/);
+  assert.equal(findNode(details[1], (node) => node.tag === "a"), null);
   assert.match(textOf(harness.nodes.list), /\(untitled\)/);
+});
+
+test("selected deletion snapshots IDs, keeps failures and new selections, and stops on an active processing conflict", async () => {
+  const sources = ["a", "b", "c", "d", "e"].map((id) => source(id));
+  const harness = await boot(sources);
+  for (const id of ["a", "b", "c", "d"]) harness.selected.add(id);
+  const deleting = harness.nodes.deleteSelectedBtn.click();
+  const first = takeRequest(harness, "api/sources/a/delete");
+  assert.match(harness.confirmations[0], /Delete 4 selected sources/);
+  assert.match(harness.confirmations[0], /hidden by the filter/);
+  assert.equal(harness.nodes.clearAllBtn.disabled, true);
+  harness.selected.add("e");
+  first.resolve(response({deleted: true}));
+  await flush();
+  takeRequest(harness, "api/sources/b/delete").resolve(response({}, false, 503));
+  await flush();
+  takeRequest(harness, "api/sources/c/delete").resolve(response({}, false, 409));
+  await flush();
+  takeRequest(harness, "api/sources").resolve(response(sources.slice(1)));
+  await deleting;
+  assert.equal(harness.nodes.clearAllBtn.disabled, false);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /Deleted 1 of 4 selected sources/);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /Could not confirm deletion for 1/);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /Deletion was blocked for 2/);
+  assert.deepEqual([...harness.selected], ["b", "c", "d", "e"]);
+  assert.deepEqual(harness.allRequests.slice(1).map((item) => item.url), [
+    "api/sources/a/delete", "api/sources/b/delete", "api/sources/c/delete", "api/sources",
+  ]);
+});
+
+test("selected deletion reconciles a lost response with an authoritative refresh", async () => {
+  const harness = await boot([source("a")]);
+  harness.selected.add("a");
+  const deleting = harness.nodes.deleteSelectedBtn.click();
+  takeRequest(harness, "api/sources/a/delete").reject(new Error("response lost"));
+  await flush();
+  takeRequest(harness, "api/sources").resolve(response([]));
+  await deleting;
+  assert.equal(harness.selected.size, 0);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /No longer in the library after refresh: 1/);
+  assert.doesNotMatch(harness.nodes.sourceCleanupStatus.textContent, /Could not confirm/);
+  assert.equal(harness.nodes.sourceCleanupStatus.classList.contains("error"), false);
+  assert.equal(harness.allRequests.filter((item) => item.options?.method === "POST").length, 1);
+});
+
+test("a newer processing refresh can reconcile a superseded selected-delete refresh", async () => {
+  const harness = await boot([source("a")]);
+  harness.selected.add("a");
+  const deleting = harness.nodes.deleteSelectedBtn.click();
+  takeRequest(harness, "api/sources/a/delete").reject(new Error("response lost"));
+  await flush();
+  const olderRefresh = takeRequest(harness, "api/sources");
+  const processingRefresh = vm.runInContext("load()", harness.context);
+  takeRequest(harness, "api/sources").resolve(response([]));
+  await processingRefresh;
+  olderRefresh.resolve(response([source("a")]));
+  await deleting;
+  assert.equal(harness.selected.size, 0);
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /No longer in the library after refresh: 1/);
+  assert.doesNotMatch(harness.nodes.sourceCleanupStatus.textContent, /Could not confirm/);
+});
+
+test("individual deletion cancels the Delete all prompt alongside its timer", async () => {
+  const harness = await boot([source("a")]);
+  await harness.nodes.clearAllBtn.click();
+  assert.match(harness.nodes.sourceCleanupStatus.textContent, /Click again to confirm/);
+  const { row } = await armDelete(harness);
+  const deleting = findButton(row, "Confirm delete").click();
+  takeRequest(harness, "api/sources/a/delete").resolve(response({deleted: true}));
+  await flush();
+  takeRequest(harness, "api/sources").resolve(response([]));
+  await deleting;
+  assert.equal(harness.nodes.clearAllBtn.textContent, "Delete all");
+  assert.equal(harness.nodes.sourceCleanupStatus.textContent, "");
+});
+
+test("durations round to whole seconds before splitting minutes", async () => {
+  const harness = await boot([]);
+  assert.equal(vm.runInContext("fmtDur(119.6)", harness.context), "2:00");
+  assert.equal(vm.runInContext("fmtDur(59.4)", harness.context), "0:59");
+  assert.equal(vm.runInContext("fmtDur(125.5)", harness.context), "2:06");
 });

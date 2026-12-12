@@ -17,36 +17,69 @@ function wsRenderRun(message = "") {
   if (!strip) return;
   const run = workspaceRun;
   strip.hidden = !run && !message;
+  const compact = strip.classList.contains("source-batch");
   const wasOpen = strip.querySelector("details")?.open || false;
+  const previousScroll = strip.querySelector(".source-run-items")?.scrollTop || 0;
   const focused = strip.contains(document.activeElement) ? document.activeElement?.getAttribute("data-run-control") : null;
   strip.replaceChildren();
-  if (message) strip.append(wsNode("p", message, {class: "operational"}));
+  if (message) {
+    const help = compact && message.includes("ANTHROPIC_API_KEY")
+      ? " To score offline, open Add sources, then enable Offline scoring in Advanced settings."
+      : "";
+    strip.append(wsNode("p", message + help, {class: "operational"}));
+  }
   if (!run) return;
   const done = run.items.filter((i) => i.state === "complete").length;
-  strip.append(wsNode("strong", "Processing · " + run.profile + " · " + done + " / " + run.items.length + " · " + run.stage));
-  const details = wsNode("details");
+  const details = wsNode("details", null, compact ? {class: "source-run-details"} : {});
   details.open = wasOpen;
-  details.append(wsNode("summary", "Batch details · " + run.status, {"data-run-control": "details"}));
-  for (const item of run.items) details.append(wsNode("p", item.request + " · " + item.state + " · " + item.stage + (item.error ? ": " + item.error : "") + (item.boundaries ? " · " + item.boundaries : ""), {class: "operational"}));
-  if (run.detail) details.append(wsNode("p", run.detail, {class: "error"}));
-  if (run.duplicate_error) details.append(wsNode("p", "Duplicate check failed: " + run.duplicate_error, {class: "error"}));
+  const disclosure = wsNode("summary", compact ? null : "Batch details · " + run.status, {"data-run-control": "details"});
+  if (compact) {
+    const line = wsNode("span", null, {class: "source-run-summary"});
+    const stage = run.stage.replaceAll("_", " ");
+    const hasErrors = !!run.duplicate_error || run.items.some((item) => item.state === "failed");
+    const leftUnstarted = run.items.some((item) => item.state === "unstarted");
+    let status = stage.charAt(0).toUpperCase() + stage.slice(1);
+    if (run.status === "failed") status = "Batch failed";
+    else if (run.status === "complete") {
+      if (leftUnstarted) status = hasErrors ? "Stopped with errors" : "Stopped";
+      else if (hasErrors) status = "Finished with errors";
+    }
+    const count = run.items.length ? done + " of " + run.items.length + " complete · " : "";
+    const mode = run.options?.score && run.options.offline ? " · Offline scoring" : "";
+    line.append(wsNode("strong", status), wsNode("span", count + run.profile + mode));
+    disclosure.append(line, wsNode("span", "Batch details", {class: "source-run-label"}));
+  } else {
+    strip.append(wsNode("strong", "Processing · " + run.profile + " · " + done + " / " + run.items.length + " · " + run.stage));
+  }
+  details.append(disclosure);
+  const items = compact ? wsNode("div", null, {class: "source-run-items"}) : details;
+  if (compact) details.append(items);
+  for (const item of run.items) items.append(wsNode("p", item.request + " · " + item.state + " · " + item.stage + (item.error ? ": " + item.error : "") + (item.boundaries ? " · " + item.boundaries : ""), {class: "operational"}));
+  if (run.detail) items.append(wsNode("p", run.detail, {class: "error"}));
+  if (run.duplicate_error) items.append(wsNode("p", "Duplicate check failed: " + run.duplicate_error, {class: "error"}));
   strip.append(details);
+  const actions = compact ? items : strip;
   if (run.status === "active") {
     const stop = wsNode("button", run.stop_requested ? "Stopping after current source" : "Stop after current source");
     stop.setAttribute("data-run-control", "stop");
     stop.disabled = run.stop_requested;
     stop.addEventListener("click", async () => {
+      if (compact && document.activeElement === stop) disclosure.focus({preventScroll: true});
       stop.disabled = true;
       try { workspaceRun = await wsRequest("api/runs/" + run.id + "/stop", {method: "POST"}); wsRenderRun(); }
       catch (err) { wsRenderRun(err.message); }
     });
-    strip.append(stop);
+    actions.append(stop);
   } else if (run.items.some((i) => i.state === "failed") || run.duplicate_error) {
     const retry = wsNode("button", "Retry failed work", {"data-run-control": "retry"});
     retry.addEventListener("click", () => wsSubmit("api/runs/" + run.id + "/retry", {}));
-    strip.append(retry);
+    actions.append(retry);
   }
-  if (focused) strip.querySelector(`[data-run-control="${focused}"]`)?.focus({preventScroll: true});
+  if (compact) items.scrollTop = previousScroll;
+  if (focused) {
+    const control = strip.querySelector(`[data-run-control="${focused}"]`);
+    (control && !control.disabled ? control : details.querySelector("summary"))?.focus({preventScroll: true});
+  }
 }
 async function wsRequest(url, init) {
   const res = await fetch(url, init);
